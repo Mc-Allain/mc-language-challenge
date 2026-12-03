@@ -186,7 +186,7 @@
                   el('td', {}, `${t.icon} ${t.label}`),
                   el('td', {}, el('span', { class: `pill ${c.difficulty}` }, c.difficulty)),
                   el('td', { class: 'actions-cell' },
-                    el('a', { class: 'btn small', href: `/play.html?id=${c.id}`, target: '_blank' }, 'Play'),
+                    el('a', { class: 'btn small', href: `/play.html?id=${c.id}` }, 'Play'),
                     el('button', { class: 'btn small', onclick: () => edit(c) }, 'Edit'),
                     el('button', { class: 'btn small danger', onclick: () => remove(c) }, 'Delete')
                   )
