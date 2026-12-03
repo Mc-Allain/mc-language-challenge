@@ -16,9 +16,9 @@
   }
 
   const isMaster = user.role === 'master';
-  const TABS = [['languages', '🌐 Languages'], ['challenges', '🧩 Challenges']];
+  const TABS = [['challenges', '🧩 Challenges']];
   if (isMaster) TABS.push(['admins', '🛡️ Admins']);
-  const VIEWS = { languages: languagesView, challenges: challengesView, admins: adminsView };
+  const VIEWS = { challenges: challengesView, admins: adminsView };
 
   const nav = el('nav', { class: 'tabs' });
   const view = el('div');
@@ -27,8 +27,8 @@
   const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
   async function route() {
-    let tab = location.hash.slice(1).split('?')[0] || 'languages';
-    if (!TABS.some(([k]) => k === tab)) tab = 'languages';
+    let tab = location.hash.slice(1).split('?')[0] || 'challenges';
+    if (!TABS.some(([k]) => k === tab)) tab = 'challenges';
     nav.replaceChildren(...TABS.map(([k, label]) => el('a', { href: `#${k}`, class: `tab${k === tab ? ' active' : ''}` }, label)));
     view.replaceChildren(el('p', { class: 'muted' }, 'Loading…'));
     try {
@@ -48,84 +48,67 @@
     p.classList.remove('hidden');
   }
 
-  /* ================= Languages ================= */
+  // Go to a hash, re-rendering even if we're already on it.
+  function go(hash) {
+    if (location.hash === hash) route();
+    else location.hash = hash;
+  }
 
-  async function languagesView(host) {
-    const { languages } = await App.api('/api/languages');
-    const formHost = el('div');
+  /* ================= Languages (managed from the Challenges tab) ================= */
 
-    function openForm(lang) {
-      const name = el('input', { type: 'text', required: true, maxlength: '100', value: lang ? lang.name : '', placeholder: 'Spanish' });
-      const code = el('input', { type: 'text', maxlength: '20', value: lang ? lang.code : '', placeholder: 'es' });
-      const flag = el('input', { type: 'text', maxlength: '16', value: lang ? lang.flag : '', placeholder: '🇪🇸' });
-      const description = el('textarea', { rows: '3', maxlength: '1000', value: lang ? lang.description : '', placeholder: 'Short description shown to learners' });
-      const err = formError();
-      const form = el('form', { class: 'card' },
-        el('h3', {}, lang ? `Edit ${lang.name}` : 'Add a language'),
-        err,
-        field('Name', name),
-        el('div', { class: 'row' },
-          field('Code', code, 'Used for read-aloud, e.g. es, fr, ja, pt-BR'),
-          field('Flag / emoji', flag)
-        ),
-        field('Description', description),
-        el('div', { class: 'actions' },
-          el('button', { type: 'submit', class: 'btn primary' }, lang ? 'Save changes' : 'Add language'),
-          lang && el('button', { type: 'button', class: 'btn', onclick: () => openForm(null) }, 'Cancel')
-        )
-      );
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const body = { name: name.value, code: code.value, flag: flag.value, description: description.value };
-        try {
-          if (lang) await App.api(`/api/admin/languages/${lang.id}`, { method: 'PUT', body });
-          else await App.api('/api/admin/languages', { method: 'POST', body });
-          App.toast(lang ? 'Language updated.' : 'Language added.', 'success');
-          route();
-        } catch (ex) {
-          showFormError(err, ex);
-        }
-      });
-      formHost.replaceChildren(form);
-      name.focus();
-    }
-
-    async function remove(lang) {
-      const n = lang.challengeIds.length;
-      if (!confirm(`Delete ${lang.name}${n ? ` and its ${n} challenge${n === 1 ? '' : 's'}` : ''}? This cannot be undone.`)) return;
+  // Add (lang = null) or edit a language. canCancel: show a Cancel button that clears host.
+  function languageForm(host, lang, { canCancel = true } = {}) {
+    const name = el('input', { type: 'text', required: true, maxlength: '100', value: lang ? lang.name : '', placeholder: 'Spanish' });
+    const code = el('input', { type: 'text', maxlength: '20', value: lang ? lang.code : '', placeholder: 'es' });
+    const flag = el('input', { type: 'text', maxlength: '16', value: lang ? lang.flag : '', placeholder: '🇪🇸' });
+    const description = el('textarea', { rows: '3', maxlength: '1000', value: lang ? lang.description : '', placeholder: 'Short description shown to learners' });
+    const err = formError();
+    const form = el('form', { class: 'card editor' },
+      el('h3', {}, lang ? `Edit ${lang.name}` : 'Add a language'),
+      err,
+      field('Name', name),
+      el('div', { class: 'row' },
+        field('Code', code, 'Used for read-aloud, e.g. es, fr, ko, pt-BR'),
+        field('Flag / emoji', flag)
+      ),
+      field('Description', description),
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn primary' }, lang ? 'Save changes' : 'Add language'),
+        canCancel && el('button', { type: 'button', class: 'btn ghost', onclick: () => host.replaceChildren() }, 'Cancel')
+      )
+    );
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = { name: name.value, code: code.value, flag: flag.value, description: description.value };
       try {
-        await App.api(`/api/admin/languages/${lang.id}`, { method: 'DELETE' });
-        App.toast('Language deleted.', 'success');
-        route();
+        if (lang) {
+          await App.api(`/api/admin/languages/${lang.id}`, { method: 'PUT', body });
+          App.toast('Language updated.', 'success');
+          go(`#challenges?lang=${lang.id}`);
+        } else {
+          const { language } = await App.api('/api/admin/languages', { method: 'POST', body });
+          App.toast('Language added.', 'success');
+          go(`#challenges?lang=${language.id}`);
+        }
       } catch (ex) {
-        App.toast(ex.message, 'error');
+        showFormError(err, ex);
       }
+    });
+    host.replaceChildren(form);
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    name.focus({ preventScroll: true });
+  }
+
+  async function deleteLanguage(lang) {
+    const n = lang.challengeIds.length;
+    if (!confirm(`Delete ${lang.name}${n ? ` and its ${n} challenge${n === 1 ? '' : 's'}` : ''}? This cannot be undone.`)) return;
+    try {
+      await App.api(`/api/admin/languages/${lang.id}`, { method: 'DELETE' });
+      App.toast('Language deleted.', 'success');
+      go('#challenges');
+    } catch (ex) {
+      App.toast(ex.message, 'error');
     }
-
-    const list = languages.length
-      ? el('div', { class: 'card table-card' },
-          el('table', { class: 'table' },
-            el('thead', {}, el('tr', {}, el('th', {}, 'Language'), el('th', {}, 'Code'), el('th', {}, 'Challenges'), el('th', {}))),
-            el('tbody', {},
-              languages.map((l) =>
-                el('tr', {},
-                  el('td', {}, el('strong', {}, `${l.flag || '🌐'} ${l.name}`)),
-                  el('td', {}, l.code || el('span', { class: 'muted' }, '—')),
-                  el('td', {}, String(l.challengeIds.length)),
-                  el('td', { class: 'actions-cell' },
-                    el('a', { class: 'btn small', href: `#challenges?lang=${l.id}` }, 'Challenges'),
-                    el('button', { class: 'btn small', onclick: () => openForm(l) }, 'Edit'),
-                    el('button', { class: 'btn small danger', onclick: () => remove(l) }, 'Delete')
-                  )
-                )
-              )
-            )
-          )
-        )
-      : el('div', { class: 'card empty' }, el('div', { class: 'big' }, '🗺️'), el('p', {}, 'No languages yet. Add your first one.'));
-
-    host.replaceChildren(el('div', { class: 'admin-grid' }, formHost, list));
-    openForm(null);
   }
 
   /* ================= Challenges ================= */
@@ -133,7 +116,14 @@
   async function challengesView(host) {
     const { languages } = await App.api('/api/languages');
     if (!languages.length) {
-      host.replaceChildren(el('div', { class: 'card empty' }, el('p', {}, 'Add a language first.'), el('a', { class: 'btn primary', href: '#languages' }, 'Add a language')));
+      const formHost = el('div');
+      host.replaceChildren(
+        el('div', { class: 'auth-wrap' },
+          el('p', { class: 'muted' }, 'No languages yet. Add your first language, then add challenges to it.'),
+          formHost
+        )
+      );
+      languageForm(formHost, null, { canCancel: false });
       return;
     }
     let langId = Number(hashParams().get('lang'));
@@ -206,7 +196,8 @@
           el('span', { class: 'sidebar-name' }, l.name),
           el('span', { class: 'sidebar-count' }, String(l.challengeIds.length))
         )
-      )
+      ),
+      el('button', { type: 'button', class: 'btn small sidebar-add', onclick: () => languageForm(editorHost, null) }, '+ Add language')
     );
 
     host.replaceChildren(
@@ -214,7 +205,11 @@
         sidebar,
         el('div', { class: 'sidebar-main' },
           el('div', { class: 'toolbar' },
-            el('h2', { style: 'margin:0' }, `${current.flag || '🌐'} ${current.name}`),
+            el('div', { class: 'toolbar-title' },
+              el('h2', { style: 'margin:0' }, `${current.flag || '🌐'} ${current.name}`),
+              el('button', { type: 'button', class: 'btn small', onclick: () => languageForm(editorHost, current) }, 'Edit language'),
+              el('button', { type: 'button', class: 'btn small danger', onclick: () => deleteLanguage(current) }, 'Delete language')
+            ),
             el('button', { class: 'btn primary', onclick: () => openEditor(null) }, '+ New challenge')
           ),
           editorHost,
