@@ -230,7 +230,9 @@ const Player = (() => {
 
   const RENDERERS = {
     flashcards(box, ctx) {
-      stepper(box, shuffle(ctx.content.items), (stage, item, step) => {
+      // Random order every time, never the order the admin wrote them in.
+      const cards = scramble(ctx.content.items, (a, b) => a.every((x, i) => x === b[i]));
+      stepper(box, cards, (stage, item, step) => {
         const card = el('div', { class: 'flashcard', tabindex: '0', role: 'button', 'aria-label': 'Flip card' },
           el('div', { class: 'flashcard-inner' },
             el('div', { class: 'face front' }, item.front),
