@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · Language Challenge</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header id="site-header"></header>
+  <main class="container" id="main">
+    <div class="auth-wrap">
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button class="tab active" type="button" data-tab="login">Log in</button>
+          <button class="tab" type="button" data-tab="register">Sign up</button>
+        </div>
+        <p id="guest-note" class="feedback info hidden" style="margin-top:0"></p>
+
+        <form id="login-form">
+          <p class="form-error hidden"></p>
+          <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email"></label>
+          <label class="field"><span>Password</span><input type="password" name="password" required autocomplete="current-password"></label>
+          <button class="btn primary" type="submit" style="width:100%">Log in</button>
+        </form>
+
+        <form id="register-form" class="hidden">
+          <p class="form-error hidden"></p>
+          <label class="field"><span>Name</span><input type="text" name="displayName" required maxlength="60" autocomplete="name"></label>
+          <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email"></label>
+          <label class="field"><span>Password</span><input type="password" name="password" required minlength="6" autocomplete="new-password"><small>At least 6 characters.</small></label>
+          <button class="btn primary" type="submit" style="width:100%">Create account</button>
+        </form>
+
+        <p class="center muted small" style="margin:18px 0 0"><a href="/">← Continue as guest</a></p>
+      </div>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script src="/js/login.js"></script>
+</body>
+</html>

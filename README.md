@@ -1,0 +1,77 @@
+# Language Challenge
+
+A simple web app for language practice. Admins add **languages** and **challenges**. Learners play them as a guest or with an account.
+
+Tech stack: plain HTML/CSS/JavaScript in the browser, plus Node.js (Express) and PostgreSQL on the server. There is no build step.
+
+## Setup
+
+1. Install the packages:
+   ```
+   npm install
+   ```
+2. Copy `.env.example` to `.env`. Fill in your PostgreSQL connection (`DATABASE_URL`), a long random `JWT_SECRET`, and the Master Admin's email and password.
+   The database is created automatically if it doesn't exist yet.
+3. Create the tables and the Master Admin. This is safe to run again. `npm start` also does it automatically.
+   ```
+   npm run migrate
+   ```
+4. Optional: add a sample Spanish language with one challenge of every type:
+   ```
+   npm run seed
+   ```
+5. Start the app:
+   ```
+   npm start
+   ```
+   Then open http://localhost:3000. Use `npm run dev` instead to restart automatically when files change.
+
+## Roles
+
+| Role | Can do |
+|---|---|
+| **Master Admin** | Everything, plus add and remove admins (Admin → Admins). Created from `.env` the first time the server starts. |
+| **Admin** | Add, edit and delete languages and challenges. |
+| **Learner** | Play challenges. Progress is saved in PostgreSQL. |
+| **Guest** | Play challenges without an account. Progress is saved in the browser's localStorage. |
+
+Anyone who is logged in can change their password on **My account** (click your name in the header).
+
+When a guest logs in or signs up, their progress from that browser is moved into their account.
+
+## Challenge types
+
+Admins write each challenge in a simple text format. The editor shows help, an example and a live check for each type, and there is a Preview button.
+
+| Type | Format |
+|---|---|
+| 🃏 Flashcards | `front = back`, one per line |
+| 🔤 Vocabulary quiz | `word = meaning`, one per line (at least 4 recommended) |
+| ✏️ Fill in the blank | `Yo [soy] estudiante.` Use `[a\|b]` for other accepted answers |
+| ❓ Quiz (multiple choice) | Question line, then `* correct` and `- wrong` options, and optionally `> explanation`. Put an empty line between questions |
+| 💬 Complete the conversation | `Ana: ¿Cómo [estás]?`, one line per turn |
+| 📖 Reading comprehension | The text, then a line with `---`, then quiz questions |
+| ⌨️ Read & type | One sentence per line, optionally `= translation` |
+| 🎧 Listen & type | One sentence per line. The browser reads it aloud using the language code |
+| 🌐 Translate into English | `sentence => English \| other accepted English` |
+| 🔗 Match the pairs | `left = right`, one per line |
+| 🧩 Put the words in order | One sentence per line. Use `/` to split words in languages without spaces |
+
+Answers ignore case, punctuation and extra spaces. A missing accent counts as correct, with a hint.
+
+**Adding a new type:** add an entry to `TYPES` in `public/js/formats.js` (label, help, example, `parse`, `describe`). Then add a renderer with the same key in `public/js/player.js`.
+
+## Project layout
+
+```
+server.js               Express app and startup
+src/db.js               PostgreSQL connection, schema setup, Master Admin creation
+src/schema.sql          Tables: users, languages, challenges, progress
+src/auth.js             Login cookie (JWT) and role checks
+src/routes/             auth, public (read-only), admin, progress
+scripts/seed.js         Sample data
+public/                 HTML pages, CSS and browser JavaScript
+  js/formats.js         Challenge formats, shared by browser and server
+  js/player.js          Plays every challenge type
+  js/app.js             API calls, header, guest progress
+```

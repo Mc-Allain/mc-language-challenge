@@ -1,0 +1,402 @@
+(async () => {
+  const { el } = App;
+  const user = await App.init();
+  const main = document.getElementById('main');
+
+  if (!App.isAdmin()) {
+    main.replaceChildren(
+      el('div', { class: 'card empty' },
+        el('div', { class: 'big' }, '🔒'),
+        el('h2', {}, 'Admins only'),
+        el('p', {}, user ? 'Your account does not have admin access.' : 'Please log in with an admin account.'),
+        !user && el('a', { class: 'btn primary', href: '/login.html?next=/admin.html' }, 'Log in')
+      )
+    );
+    return;
+  }
+
+  const isMaster = user.role === 'master';
+  const TABS = [['languages', '🌐 Languages'], ['challenges', '🧩 Challenges']];
+  if (isMaster) TABS.push(['admins', '🛡️ Admins']);
+  const VIEWS = { languages: languagesView, challenges: challengesView, admins: adminsView };
+
+  const nav = el('nav', { class: 'tabs' });
+  const view = el('div');
+  main.replaceChildren(el('h1', {}, 'Admin'), nav, view);
+
+  const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
+
+  async function route() {
+    let tab = location.hash.slice(1).split('?')[0] || 'languages';
+    if (!TABS.some(([k]) => k === tab)) tab = 'languages';
+    nav.replaceChildren(...TABS.map(([k, label]) => el('a', { href: `#${k}`, class: `tab${k === tab ? ' active' : ''}` }, label)));
+    view.replaceChildren(el('p', { class: 'muted' }, 'Loading…'));
+    try {
+      await VIEWS[tab](view);
+    } catch (err) {
+      App.showError(view, err);
+    }
+  }
+  window.addEventListener('hashchange', route);
+  route();
+
+  // Small form helpers
+  const field = (label, input, hint) => el('label', { class: 'field' }, el('span', {}, label), input, hint && el('small', {}, hint));
+  const formError = () => el('p', { class: 'form-error hidden' });
+  function showFormError(p, err) {
+    p.textContent = err.message;
+    p.classList.remove('hidden');
+  }
+
+  /* ================= Languages ================= */
+
+  async function languagesView(host) {
+    const { languages } = await App.api('/api/languages');
+    const formHost = el('div');
+
+    function openForm(lang) {
+      const name = el('input', { type: 'text', required: true, maxlength: '100', value: lang ? lang.name : '', placeholder: 'Spanish' });
+      const code = el('input', { type: 'text', maxlength: '20', value: lang ? lang.code : '', placeholder: 'es' });
+      const flag = el('input', { type: 'text', maxlength: '16', value: lang ? lang.flag : '', placeholder: '🇪🇸' });
+      const description = el('textarea', { rows: '3', maxlength: '1000', value: lang ? lang.description : '', placeholder: 'Short description shown to learners' });
+      const err = formError();
+      const form = el('form', { class: 'card' },
+        el('h3', {}, lang ? `Edit ${lang.name}` : 'Add a language'),
+        err,
+        field('Name', name),
+        el('div', { class: 'row' },
+          field('Code', code, 'Used for read-aloud, e.g. es, fr, ja, pt-BR'),
+          field('Flag / emoji', flag)
+        ),
+        field('Description', description),
+        el('div', { class: 'actions' },
+          el('button', { type: 'submit', class: 'btn primary' }, lang ? 'Save changes' : 'Add language'),
+          lang && el('button', { type: 'button', class: 'btn', onclick: () => openForm(null) }, 'Cancel')
+        )
+      );
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = { name: name.value, code: code.value, flag: flag.value, description: description.value };
+        try {
+          if (lang) await App.api(`/api/admin/languages/${lang.id}`, { method: 'PUT', body });
+          else await App.api('/api/admin/languages', { method: 'POST', body });
+          App.toast(lang ? 'Language updated.' : 'Language added.', 'success');
+          route();
+        } catch (ex) {
+          showFormError(err, ex);
+        }
+      });
+      formHost.replaceChildren(form);
+      name.focus();
+    }
+
+    async function remove(lang) {
+      const n = lang.challengeIds.length;
+      if (!confirm(`Delete ${lang.name}${n ? ` and its ${n} challenge${n === 1 ? '' : 's'}` : ''}? This cannot be undone.`)) return;
+      try {
+        await App.api(`/api/admin/languages/${lang.id}`, { method: 'DELETE' });
+        App.toast('Language deleted.', 'success');
+        route();
+      } catch (ex) {
+        App.toast(ex.message, 'error');
+      }
+    }
+
+    const list = languages.length
+      ? el('div', { class: 'card table-card' },
+          el('table', { class: 'table' },
+            el('thead', {}, el('tr', {}, el('th', {}, 'Language'), el('th', {}, 'Code'), el('th', {}, 'Challenges'), el('th', {}))),
+            el('tbody', {},
+              languages.map((l) =>
+                el('tr', {},
+                  el('td', {}, el('strong', {}, `${l.flag || '🌐'} ${l.name}`)),
+                  el('td', {}, l.code || el('span', { class: 'muted' }, '—')),
+                  el('td', {}, String(l.challengeIds.length)),
+                  el('td', { class: 'actions-cell' },
+                    el('a', { class: 'btn small', href: `#challenges?lang=${l.id}` }, 'Challenges'),
+                    el('button', { class: 'btn small', onclick: () => openForm(l) }, 'Edit'),
+                    el('button', { class: 'btn small danger', onclick: () => remove(l) }, 'Delete')
+                  )
+                )
+              )
+            )
+          )
+        )
+      : el('div', { class: 'card empty' }, el('div', { class: 'big' }, '🗺️'), el('p', {}, 'No languages yet. Add your first one.'));
+
+    host.replaceChildren(el('div', { class: 'admin-grid' }, formHost, list));
+    openForm(null);
+  }
+
+  /* ================= Challenges ================= */
+
+  async function challengesView(host) {
+    const { languages } = await App.api('/api/languages');
+    if (!languages.length) {
+      host.replaceChildren(el('div', { class: 'card empty' }, el('p', {}, 'Add a language first.'), el('a', { class: 'btn primary', href: '#languages' }, 'Add a language')));
+      return;
+    }
+    let langId = Number(hashParams().get('lang'));
+    if (!languages.some((l) => l.id === langId)) langId = languages[0].id;
+    const { challenges } = await App.api(`/api/languages/${langId}`);
+
+    const select = el('select', { 'aria-label': 'Language' }, languages.map((l) => el('option', { value: String(l.id) }, `${l.flag || '🌐'} ${l.name}`)));
+    select.value = String(langId);
+    select.addEventListener('change', () => (location.hash = `#challenges?lang=${select.value}`));
+
+    const editorHost = el('div');
+    const openEditor = (challenge) =>
+      challengeEditor(editorHost, {
+        languages,
+        langId,
+        challenge,
+        nextPosition: challenges.length ? Math.max(...challenges.map((c) => c.position)) + 1 : 1,
+      });
+
+    async function edit(c) {
+      try {
+        const { challenge } = await App.api(`/api/challenges/${c.id}`);
+        openEditor(challenge);
+      } catch (ex) {
+        App.toast(ex.message, 'error');
+      }
+    }
+
+    async function remove(c) {
+      if (!confirm(`Delete "${c.title}"? Learners' progress on it will also be removed.`)) return;
+      try {
+        await App.api(`/api/admin/challenges/${c.id}`, { method: 'DELETE' });
+        App.toast('Challenge deleted.', 'success');
+        route();
+      } catch (ex) {
+        App.toast(ex.message, 'error');
+      }
+    }
+
+    const list = challenges.length
+      ? el('div', { class: 'card table-card' },
+          el('table', { class: 'table' },
+            el('thead', {}, el('tr', {}, el('th', {}, '#'), el('th', {}, 'Title'), el('th', {}, 'Type'), el('th', {}, 'Difficulty'), el('th', {}))),
+            el('tbody', {},
+              challenges.map((c) => {
+                const t = Formats.TYPES[c.type] || { icon: '❔', label: c.type };
+                return el('tr', {},
+                  el('td', { class: 'muted' }, String(c.position)),
+                  el('td', {}, el('strong', {}, c.title)),
+                  el('td', {}, `${t.icon} ${t.label}`),
+                  el('td', {}, el('span', { class: `pill ${c.difficulty}` }, c.difficulty)),
+                  el('td', { class: 'actions-cell' },
+                    el('a', { class: 'btn small', href: `/play.html?id=${c.id}`, target: '_blank' }, 'Play'),
+                    el('button', { class: 'btn small', onclick: () => edit(c) }, 'Edit'),
+                    el('button', { class: 'btn small danger', onclick: () => remove(c) }, 'Delete')
+                  )
+                );
+              })
+            )
+          )
+        )
+      : el('div', { class: 'card empty' }, el('div', { class: 'big' }, '🧩'), el('p', {}, 'No challenges for this language yet.'));
+
+    host.replaceChildren(
+      el('div', { class: 'toolbar' }, select, el('button', { class: 'btn primary', onclick: () => openEditor(null) }, '+ New challenge')),
+      editorHost,
+      list
+    );
+    if (hashParams().get('new') === '1') openEditor(null);
+  }
+
+  function challengeEditor(host, { languages, langId, challenge, nextPosition }) {
+    const c = challenge || {};
+    const typeKeys = Object.keys(Formats.TYPES);
+
+    const language = el('select', {}, languages.map((l) => el('option', { value: String(l.id) }, `${l.flag || '🌐'} ${l.name}`)));
+    language.value = String(c.languageId || langId);
+    const title = el('input', { type: 'text', required: true, maxlength: '150', value: c.title || '', placeholder: 'e.g. Greetings' });
+    const type = el('select', {}, typeKeys.map((k) => el('option', { value: k }, `${Formats.TYPES[k].icon} ${Formats.TYPES[k].label}`)));
+    type.value = c.type || typeKeys[0];
+    const difficulty = el('select', {}, ['easy', 'medium', 'hard'].map((d) => el('option', { value: d }, d[0].toUpperCase() + d.slice(1))));
+    difficulty.value = c.difficulty || 'easy';
+    const position = el('input', { type: 'number', step: '1', value: String(c.position != null ? c.position : nextPosition) });
+    const instructions = el('textarea', { rows: '2', maxlength: '1000', value: c.instructions || '', placeholder: 'Optional. Leave empty to use the default for this type.' });
+    const source = el('textarea', { class: 'code', required: true, spellcheck: 'false', value: c.source || '' });
+    const status = el('div', { class: 'parse-status' });
+    const help = el('div', { class: 'format-help' });
+    const preview = el('div', { class: 'preview hidden' });
+    const err = formError();
+
+    function validate() {
+      if (!source.value.trim()) {
+        status.className = 'parse-status';
+        status.textContent = '';
+        return null;
+      }
+      try {
+        const content = Formats.parse(type.value, source.value);
+        status.className = 'parse-status ok';
+        status.textContent = `✓ Looks good: ${Formats.describe(type.value, content)}`;
+        return content;
+      } catch (e) {
+        status.className = 'parse-status bad';
+        status.textContent = `⚠ ${e.message}`;
+        return null;
+      }
+    }
+
+    function drawHelp() {
+      const t = Formats.TYPES[type.value];
+      help.replaceChildren(
+        el('strong', {}, `${t.icon} ${t.label}`),
+        el('p', {}, t.help),
+        el('div', { class: 'muted small' }, 'Example:'),
+        el('pre', {}, t.example),
+        el('button', {
+          type: 'button',
+          class: 'btn small',
+          onclick: () => {
+            if (source.value.trim() && !confirm('Replace what you wrote with the example?')) return;
+            source.value = t.example;
+            if (!title.value.trim()) title.value = t.sampleTitle;
+            validate();
+          },
+        }, 'Use this example')
+      );
+    }
+
+    function showPreview() {
+      const content = validate();
+      if (!content) {
+        App.toast('Fix the content first.', 'error');
+        return;
+      }
+      const lang = languages.find((l) => String(l.id) === language.value) || {};
+      const stage = el('div');
+      preview.replaceChildren(el('div', { class: 'preview-label' }, 'Preview (results are not saved)'), stage);
+      preview.classList.remove('hidden');
+      Player.mount(stage, { id: 0, type: type.value, title: title.value, content, language: lang });
+      preview.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    type.addEventListener('change', () => {
+      drawHelp();
+      validate();
+      preview.classList.add('hidden');
+    });
+    source.addEventListener('input', validate);
+
+    const form = el('form', { class: 'card editor' },
+      el('h3', {}, challenge ? `Edit "${c.title}"` : 'New challenge'),
+      err,
+      el('div', { class: 'editor-grid' },
+        el('div', {},
+          el('div', { class: 'row' }, field('Language', language), field('Type', type)),
+          field('Title', title),
+          el('div', { class: 'row' }, field('Difficulty', difficulty), field('Order', position, 'Lower numbers come first')),
+          field('Instructions', instructions),
+          field('Content', source),
+          status
+        ),
+        help
+      ),
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn primary' }, challenge ? 'Save changes' : 'Create challenge'),
+        el('button', { type: 'button', class: 'btn', onclick: showPreview }, '▶ Preview'),
+        el('button', { type: 'button', class: 'btn ghost', onclick: () => host.replaceChildren() }, 'Cancel')
+      ),
+      preview
+    );
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        languageId: Number(language.value),
+        title: title.value,
+        type: type.value,
+        difficulty: difficulty.value,
+        position: Number(position.value) || 0,
+        instructions: instructions.value,
+        source: source.value,
+      };
+      try {
+        if (challenge) await App.api(`/api/admin/challenges/${challenge.id}`, { method: 'PUT', body });
+        else await App.api('/api/admin/challenges', { method: 'POST', body });
+        App.toast(challenge ? 'Challenge saved.' : 'Challenge created.', 'success');
+        const target = `#challenges?lang=${body.languageId}`;
+        if (location.hash === target) route();
+        else location.hash = target;
+      } catch (ex) {
+        showFormError(err, ex);
+        err.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    host.replaceChildren(form);
+    drawHelp();
+    validate();
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    title.focus({ preventScroll: true });
+  }
+
+  /* ================= Admins (Master Admin only) ================= */
+
+  async function adminsView(host) {
+    const { admins } = await App.api('/api/admin/admins');
+
+    const email = el('input', { type: 'email', required: true, placeholder: 'name@example.com' });
+    const displayName = el('input', { type: 'text', maxlength: '60', placeholder: 'Their name' });
+    const password = el('input', { type: 'password', minlength: '6', autocomplete: 'new-password' });
+    const err = formError();
+    const form = el('form', { class: 'card' },
+      el('h3', {}, 'Add an admin'),
+      el('p', { class: 'muted small' }, 'If the email already has an account, it is promoted to admin and keeps its password. Otherwise a new admin account is created with the name and password below.'),
+      err,
+      field('Email', email),
+      field('Name', displayName, 'Only needed for a new account'),
+      field('Password', password, 'Only needed for a new account (at least 6 characters)'),
+      el('button', { type: 'submit', class: 'btn primary' }, 'Add admin')
+    );
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await App.api('/api/admin/admins', {
+          method: 'POST',
+          body: { email: email.value, displayName: displayName.value, password: password.value },
+        });
+        App.toast(r.promoted ? 'Existing account promoted to admin.' : 'Admin account created.', 'success');
+        route();
+      } catch (ex) {
+        showFormError(err, ex);
+      }
+    });
+
+    async function remove(a) {
+      if (!confirm(`Remove admin rights from ${a.displayName}? Their account stays as a learner.`)) return;
+      try {
+        await App.api(`/api/admin/admins/${a.id}`, { method: 'DELETE' });
+        App.toast('Admin removed.', 'success');
+        route();
+      } catch (ex) {
+        App.toast(ex.message, 'error');
+      }
+    }
+
+    const list = el('div', { class: 'card table-card' },
+      el('table', { class: 'table' },
+        el('thead', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Email'), el('th', {}, 'Role'), el('th', {}))),
+        el('tbody', {},
+          admins.map((a) =>
+            el('tr', {},
+              el('td', {}, el('strong', {}, a.displayName), a.id === user.id && el('span', { class: 'muted small' }, ' (you)')),
+              el('td', {}, a.email),
+              el('td', {}, el('span', { class: `role role-${a.role}` }, a.role === 'master' ? 'Master Admin' : 'Admin')),
+              el('td', { class: 'actions-cell' },
+                a.role === 'admin' && el('button', { class: 'btn small danger', onclick: () => remove(a) }, 'Remove')
+              )
+            )
+          )
+        )
+      )
+    );
+
+    host.replaceChildren(el('div', { class: 'admin-grid' }, form, list));
+  }
+})();
