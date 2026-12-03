@@ -140,10 +140,6 @@
     if (!languages.some((l) => l.id === langId)) langId = languages[0].id;
     const { challenges } = await App.api(`/api/languages/${langId}`);
 
-    const select = el('select', { 'aria-label': 'Language' }, languages.map((l) => el('option', { value: String(l.id) }, `${l.flag || '🌐'} ${l.name}`)));
-    select.value = String(langId);
-    select.addEventListener('change', () => (location.hash = `#challenges?lang=${select.value}`));
-
     const editorHost = el('div');
     const openEditor = (challenge) =>
       challengeEditor(editorHost, {
@@ -197,10 +193,34 @@
         )
       : el('div', { class: 'card empty' }, el('div', { class: 'big' }, '🧩'), el('p', {}, 'No challenges for this language yet.'));
 
+    const current = languages.find((l) => l.id === langId);
+    const sidebar = el('nav', { class: 'lang-sidebar card', 'aria-label': 'Languages' },
+      el('div', { class: 'sidebar-title' }, 'Languages'),
+      languages.map((l) =>
+        el('a', {
+          href: `#challenges?lang=${l.id}`,
+          class: `sidebar-item${l.id === langId ? ' active' : ''}`,
+          'aria-current': l.id === langId ? 'page' : null,
+        },
+          el('span', { class: 'sidebar-flag' }, l.flag || '🌐'),
+          el('span', { class: 'sidebar-name' }, l.name),
+          el('span', { class: 'sidebar-count' }, String(l.challengeIds.length))
+        )
+      )
+    );
+
     host.replaceChildren(
-      el('div', { class: 'toolbar' }, select, el('button', { class: 'btn primary', onclick: () => openEditor(null) }, '+ New challenge')),
-      editorHost,
-      list
+      el('div', { class: 'with-sidebar' },
+        sidebar,
+        el('div', { class: 'sidebar-main' },
+          el('div', { class: 'toolbar' },
+            el('h2', { style: 'margin:0' }, `${current.flag || '🌐'} ${current.name}`),
+            el('button', { class: 'btn primary', onclick: () => openEditor(null) }, '+ New challenge')
+          ),
+          editorHost,
+          list
+        )
+      )
     );
     if (hashParams().get('new') === '1') openEditor(null);
   }
