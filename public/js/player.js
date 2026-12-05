@@ -360,7 +360,9 @@ const Player = (() => {
       const pool = ctx.content.pool || all;
       const meanings = [...new Set(pool.map((i) => i.back))];
       const retryWith = (wrong) => ({ ...ctx.content, items: wrong, pool });
-      stepper(box, shuffle(all), (stage, item, step) => {
+      // Random order every time, never the order the admin wrote the words in.
+      const order = scramble(all, (a, b) => a.every((x, i) => x === b[i]));
+      stepper(box, order, (stage, item, step) => {
         // The admin's own wrong choices come first (shuffled); any gaps are filled from the other words.
         const custom = shuffle(item.wrong || []);
         const others = shuffle(meanings.filter((m) => m !== item.back && !custom.includes(m)));
@@ -380,7 +382,11 @@ const Player = (() => {
             }
             if (!ok) b.classList.add('is-wrong');
             const next = nextButton(step);
-            stage.append(feedback(ok ? 'ok' : 'bad', ok ? '✓ Correct!' : '✗ The answer is: ', !ok && el('strong', {}, item.back)), el('div', { class: 'actions' }, next));
+            stage.append(
+              feedback(ok ? 'ok' : 'bad', ok ? '✓ Correct!' : '✗ The answer is: ', !ok && el('strong', {}, item.back)),
+              item.explanation && el('div', { class: 'explanation answer-explanation' }, '💡 ', item.explanation),
+              el('div', { class: 'actions' }, next)
+            );
             next.focus();
           });
           grid.append(b);

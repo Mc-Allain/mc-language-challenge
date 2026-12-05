@@ -151,7 +151,8 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 
 /* choices */
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
-.choice, .match-item { padding: 14px; border: 2px solid var(--border); border-radius: 10px; background: #fff; font: inherit; font-size: 1.05rem; cursor: pointer; text-align: left; transition: border-color 0.15s, background 0.15s; color: var(--text); }
+.choice, .match-item { padding: 16px 18px; border: 2px solid var(--border); border-radius: 10px; background: #fff; font: inherit; font-size: 1.25rem; line-height: 1.35; cursor: pointer; text-align: left; transition: border-color 0.15s, background 0.15s; color: var(--text); }
+.choice { font-size: 1.45rem; font-weight: 500; }
 .choice:hover:not(:disabled), .match-item:hover { border-color: #c9ccf5; }
 .choice.is-right, .match-item.is-right { border-color: var(--ok); background: var(--ok-soft); }
 .choice.is-wrong, .match-item.is-wrong { border-color: var(--bad); background: var(--bad-soft); }
@@ -187,11 +188,13 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 .question.q-bad { border-color: #f3b4b4; }
 .q-text { font-weight: 650; margin-bottom: 10px; }
 .options { display: grid; gap: 8px; }
-.option { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; }
+.option { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; font-size: 1.15rem; }
+.option input { width: 18px; height: 18px; flex-shrink: 0; }
 .option:hover { background: #fafaff; }
 .option.is-right { border-color: var(--ok); background: var(--ok-soft); }
 .option.is-wrong { border-color: var(--bad); background: var(--bad-soft); }
 .explanation { margin-top: 10px; font-size: 0.92rem; color: var(--muted); }
+.answer-explanation { background: #fafbff; border: 1px solid var(--border); border-radius: 9px; padding: 10px 14px; color: var(--text); line-height: 1.6; }
 .reading-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
 .passage { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 26px; box-shadow: var(--shadow); font-size: 1.08rem; line-height: 1.75; position: sticky; top: 80px; }
 .passage p:first-child { margin-top: 0; }
@@ -226,7 +229,7 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 .word-answer.is-right { border-color: var(--ok); border-style: solid; background: var(--ok-soft); }
 .word-answer.is-wrong { border-color: var(--bad); border-style: solid; background: var(--bad-soft); }
 .word-pool { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; }
-.chip { padding: 8px 14px; border-radius: 9px; border: 1px solid #c9ccf5; background: #fff; font: inherit; font-size: 1.05rem; cursor: pointer; box-shadow: 0 2px 0 #d9dcff; }
+.chip { padding: 10px 16px; border-radius: 9px; border: 1px solid #c9ccf5; background: #fff; font: inherit; font-size: 1.25rem; cursor: pointer; box-shadow: 0 2px 0 #d9dcff; }
 .chip:hover:not(:disabled) { background: var(--primary-soft); }
 .chip:disabled { cursor: default; color: var(--text); }
 

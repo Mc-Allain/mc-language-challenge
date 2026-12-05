@@ -191,25 +191,44 @@
       label: 'Vocabulary quiz',
       icon: '🔤',
       description: 'Pick the right meaning for each word.',
-      help: 'One word per line: word = meaning. Wrong choices are taken from the other words, so add at least 4. To choose the wrong choices yourself (e.g. look-alike words), add them after semicolons: word = meaning ; wrong ; wrong ; wrong.',
+      help: 'One word per line: word = meaning. Wrong choices are taken from the other words, so add at least 4. To choose the wrong choices yourself (e.g. look-alike words), add them after semicolons: word = meaning ; wrong ; wrong ; wrong. To show an explanation after the learner answers, end the line with > and the explanation.',
       example: 'rojo = red\nazul = blue\nverde = green\namarillo = yellow\nnegro = black',
       sampleTitle: 'Colours',
       parse(src) {
         const items = pairs(src, { min: 2, what: 'word' }).map((item, i) => {
-          if (!item.back.includes(';')) return item;
-          const [back, ...wrong] = item.back.split(';').map((s) => s.trim());
           const where = `Word ${i + 1} (${item.front})`;
-          if (!back) fail(`${where}: the right answer before the first ; is missing.`);
-          const options = wrong.filter(Boolean);
-          if (options.some((w) => w === back)) fail(`${where}: a wrong choice is the same as the right answer.`);
-          if (new Set(options).size !== options.length) fail(`${where}: the same wrong choice is listed twice.`);
-          return { front: item.front, back, wrong: options };
+          // "answer ; wrong ; wrong > explanation": the explanation is everything after the first >
+          let rest = item.back;
+          let explanation = '';
+          const gt = rest.indexOf('>');
+          if (gt >= 0) {
+            explanation = rest.slice(gt + 1).trim();
+            rest = rest.slice(0, gt).trim();
+            if (!rest) fail(`${where}: the right answer before > is missing.`);
+          }
+          const out = { front: item.front, back: rest };
+          if (rest.includes(';')) {
+            const [back, ...wrong] = rest.split(';').map((s) => s.trim());
+            if (!back) fail(`${where}: the right answer before the first ; is missing.`);
+            const options = wrong.filter(Boolean);
+            if (options.some((w) => w === back)) fail(`${where}: a wrong choice is the same as the right answer.`);
+            if (new Set(options).size !== options.length) fail(`${where}: the same wrong choice is listed twice.`);
+            out.back = back;
+            out.wrong = options;
+          }
+          if (explanation) out.explanation = explanation;
+          return out;
         });
         return { items };
       },
       describe(c) {
         const custom = c.items.filter((i) => i.wrong && i.wrong.length).length;
-        return plural(c.items.length, 'word') + (custom ? `, ${custom} with their own wrong choices` : '');
+        const explained = c.items.filter((i) => i.explanation).length;
+        return [
+          plural(c.items.length, 'word'),
+          custom && `${custom} with their own wrong choices`,
+          explained && `${explained} with explanations`,
+        ].filter(Boolean).join(', ');
       },
     },
 
