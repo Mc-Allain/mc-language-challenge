@@ -382,11 +382,12 @@ const Player = (() => {
             }
             if (!ok) b.classList.add('is-wrong');
             const next = nextButton(step);
-            stage.append(
+            // Native append() would print an empty value as the text "undefined", so drop it first.
+            stage.append(...[
               feedback(ok ? 'ok' : 'bad', ok ? '✓ Correct!' : '✗ The answer is: ', !ok && el('strong', {}, item.back)),
               item.explanation && el('div', { class: 'explanation answer-explanation' }, '💡 ', item.explanation),
-              el('div', { class: 'actions' }, next)
-            );
+              el('div', { class: 'actions' }, next),
+            ].filter(Boolean));
             next.focus();
           });
           grid.append(b);
@@ -587,12 +588,12 @@ const Player = (() => {
         }
         micBtn.addEventListener('click', start);
 
-        stage.append(
+        stage.append(...[
           el('p', { class: 'muted' }, 'Read this sentence out loud:'),
           el('div', { class: 'prompt-big' }, item.text),
           item.hint && el('p', { class: 'muted small' }, item.hint),
-          actions, status, result, voiceNote(code)
-        );
+          actions, status, result, voiceNote(code),
+        ].filter(Boolean));
         if (Recognition) actions.append(...[listenBtn, micBtn, nextBtn].filter(Boolean));
         else selfCheck("This browser can't check speech (use Chrome or Edge for that). Read the sentence out loud, then mark yourself:");
       }, ctx);
