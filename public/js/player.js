@@ -302,7 +302,10 @@ const Player = (() => {
       const all = ctx.content.items;
       const meanings = [...new Set(all.map((i) => i.back))];
       stepper(box, shuffle(all), (stage, item, step) => {
-        const options = shuffle([item.back, ...shuffle(meanings.filter((m) => m !== item.back)).slice(0, 3)]);
+        // The admin's own wrong choices come first (shuffled); any gaps are filled from the other words.
+        const custom = shuffle(item.wrong || []);
+        const others = shuffle(meanings.filter((m) => m !== item.back && !custom.includes(m)));
+        const options = shuffle([item.back, ...[...custom, ...others].slice(0, 3)]);
         const grid = el('div', { class: 'choices' });
         let answered = false;
         for (const text of options) {
