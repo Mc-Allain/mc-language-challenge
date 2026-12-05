@@ -51,13 +51,18 @@ Admins write each challenge in a simple text format. The editor shows help, an e
 | ❓ Quiz (multiple choice) | Question line, then `* correct` and `- wrong` options, and optionally `> explanation`. Put an empty line between questions |
 | 💬 Complete the conversation | `Ana: ¿Cómo [estás]?`, one line per turn |
 | 📖 Reading comprehension | The text, then a line with `---`, then quiz questions |
+| 👂 Listening comprehension | Same format as reading comprehension. The text is read aloud and only shown after answering |
 | ⌨️ Read & type | One sentence per line, optionally `= translation` |
+| 🗣️ Read aloud | One sentence per line, optionally `= translation`. The learner reads it into the microphone and the words they got right turn green |
 | 🎧 Listen & type | One sentence per line. The browser reads it aloud using the language code |
 | 🌐 Translate into English | `sentence => English \| other accepted English` |
 | 🔗 Match the pairs | `left = right`, one per line |
 | 🧩 Put the words in order | One sentence per line. Use `/` to split words in languages without spaces |
 
 Answers ignore case, punctuation and extra spaces. A missing accent counts as correct, with a hint.
+
+**Audio:** read-aloud and listening use the browser's built-in voices, picked by the language's code (e.g. `ko`). Voices vary by browser and computer; Microsoft Edge has the widest choice.
+**Speech checking (Read aloud):** uses the browser's speech recognition, which works in Chrome and Edge. It needs microphone permission and an internet connection, because the browser sends the audio to Google (Chrome) or Microsoft (Edge) to turn it into text. The app doesn't store any audio. A sentence passes when at least 80% of its words match. In other browsers, learners check themselves.
 
 **Adding a new type:** add an entry to `TYPES` in `public/js/formats.js` (label, help, example, `parse`, `describe`). Then add a renderer with the same key in `public/js/player.js`.
 

@@ -216,15 +216,55 @@ const Player = (() => {
     );
   }
 
+  // Speak one text, or a list of texts one after another (long texts are split into
+  // sentences because some browsers stop reading a single long text partway).
   function speak(text, code, rate) {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    if (code) u.lang = code;
     const v = pickVoice(code);
-    if (v) u.voice = v;
-    u.rate = rate;
-    speechSynthesis.speak(u);
+    for (const part of Array.isArray(text) ? text : [text]) {
+      const u = new SpeechSynthesisUtterance(part);
+      if (code) u.lang = code;
+      if (v) u.voice = v;
+      u.rate = rate;
+      speechSynthesis.speak(u);
+    }
   }
+
+  function toSentences(paragraphs) {
+    return paragraphs.flatMap((p) => p.split(/(?<=[.!?。！？])\s+/)).filter(Boolean);
+  }
+
+  // A small note that appears if the browser has no voice for this language.
+  function voiceNote(code) {
+    const note = el('p', { class: 'muted small voice-note' });
+    if (!canSpeak || !code) return note;
+    const update = () => {
+      // Voices load asynchronously in some browsers; until then, say nothing.
+      const voices = speechSynthesis.getVoices();
+      note.textContent =
+        voices.length && !pickVoice(code)
+          ? `This browser has no voice for "${code}", so it may sound wrong. Microsoft Edge has more voices, or add the language in your computer's speech settings.`
+          : '';
+    };
+    speechSynthesis.addEventListener('voiceschanged', update);
+    update();
+    return note;
+  }
+
+  /* ---------- speech recognition (for Read aloud) ---------- */
+
+  const getRecognition = () =>
+    typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition || null : null;
+
+  const SPEAK_PASS = 0.8; // share of words that must match
+
+  const RECOGNITION_ERRORS = {
+    'not-allowed': 'Microphone access is blocked. Allow the microphone (icon in the address bar) and reload, or check yourself below.',
+    'service-not-allowed': 'Speech checking is not allowed in this browser. Check yourself below.',
+    'audio-capture': 'No microphone was found. Check yourself below.',
+    network: 'Speech checking needs an internet connection. Check yourself below.',
+    'language-not-supported': "This browser can't recognise this language. Check yourself below.",
+  };
 
   /* ---------- renderers (one per format) ---------- */
 
@@ -278,12 +318,12 @@ const Player = (() => {
             }
             if (!ok) b.classList.add('is-wrong');
             const next = nextButton(step);
-            stage.append(feedback(ok ? 'ok' : 'bad', ok ? '✓ Correct!' : '✗ It means: ', !ok && el('strong', {}, item.back)), el('div', { class: 'actions' }, next));
+            stage.append(feedback(ok ? 'ok' : 'bad', ok ? '✓ Correct!' : '✗ The answer is: ', !ok && el('strong', {}, item.back)), el('div', { class: 'actions' }, next));
             next.focus();
           });
           grid.append(b);
         }
-        stage.append(el('p', { class: 'muted' }, 'What does this mean?'), el('div', { class: 'prompt-big' }, item.front), grid);
+        stage.append(el('p', { class: 'muted' }, 'Pick the matching answer:'), el('div', { class: 'prompt-big' }, item.front), grid);
       }, ctx);
     },
 
@@ -325,6 +365,161 @@ const Player = (() => {
       checkFooter(qWrap, () => gradeQuestions(qs), ctx);
     },
 
+    listening(box, ctx) {
+      const code = ctx.language.code;
+      const sentences = toSentences(ctx.content.passage);
+      const transcript = el('article', { class: 'passage hidden' },
+        el('div', { class: 'preview-label' }, 'Transcript'),
+        ctx.content.passage.map((p) => el('p', {}, p))
+      );
+      const audio = canSpeak
+        ? el('div', { class: 'listen-card' },
+            el('div', { class: 'listen-icon' }, '🎧'),
+            el('p', { class: 'muted' }, 'Listen to the recording, as many times as you like. You will see the text after you check your answers.'),
+            el('div', { class: 'actions center' },
+              el('button', { type: 'button', class: 'btn primary', onclick: () => speak(sentences, code, 0.95) }, '🔊 Play'),
+              el('button', { type: 'button', class: 'btn', onclick: () => speak(sentences, code, 0.7) }, '🐢 Slower'),
+              el('button', { type: 'button', class: 'btn ghost', onclick: () => speechSynthesis.cancel() }, '⏹ Stop')
+            ),
+            voiceNote(code)
+          )
+        : feedback('warn', "Your browser can't read aloud, so here is the text to read instead:");
+      if (!canSpeak) transcript.classList.remove('hidden');
+
+      const qWrap = el('div', { class: 'reading-questions' });
+      box.append(el('div', { class: 'reading-layout' }, el('div', { class: 'listen-side' }, audio, transcript), qWrap));
+      const qs = renderQuestions(qWrap, ctx.content.questions);
+      checkFooter(qWrap, () => {
+        transcript.classList.remove('hidden');
+        return gradeQuestions(qs);
+      }, ctx);
+    },
+
+    speaking(box, ctx) {
+      const code = ctx.language.code;
+      const Recognition = getRecognition();
+
+      stepper(box, ctx.content.items, (stage, item, step) => {
+        let best = 0; // best share of matching words over all tries
+        let done = false;
+        let rec = null;
+        let listening = false;
+
+        const status = el('p', { class: 'muted small speak-status' });
+        const result = el('div', { class: 'spoken-result' });
+        const actions = el('div', { class: 'actions' });
+        const listenBtn = canSpeak && el('button', { type: 'button', class: 'btn', onclick: () => speak(item.text, code, 0.9) }, '🔊 Listen');
+        const micBtn = el('button', { type: 'button', class: 'btn primary mic' }, '🎤 Start speaking');
+        const nextBtn = el('button', { type: 'button', class: 'btn' }, 'Skip');
+
+        function moveOn(correct) {
+          if (done) return;
+          done = true;
+          if (rec) rec.abort();
+          if (canSpeak) speechSynthesis.cancel();
+          if (correct) step.correct();
+          step.next();
+        }
+        nextBtn.addEventListener('click', () => moveOn(best >= SPEAK_PASS));
+
+        // Browsers without speech recognition (or with the microphone blocked): learner checks themselves.
+        function selfCheck(message) {
+          status.textContent = message;
+          actions.replaceChildren(
+            ...[listenBtn,
+              el('button', { type: 'button', class: 'btn success', onclick: () => moveOn(true) }, '✓ I said it right'),
+              el('button', { type: 'button', class: 'btn', onclick: () => moveOn(false) }, 'Not yet')].filter(Boolean)
+          );
+        }
+
+        function showResult(heard) {
+          const r = Formats.compareSpoken(item.text, heard);
+          best = Math.max(best, r.ratio);
+          const pct = Math.round(r.ratio * 100);
+          result.replaceChildren(
+            el('div', { class: 'spoken-words' }, r.words.map((w) => el('span', { class: `spoken-word ${w.ok ? 'ok' : 'miss'}` }, w.text))),
+            el('p', { class: 'muted small' }, 'We heard: ', el('em', {}, heard)),
+            r.ratio >= SPEAK_PASS
+              ? feedback('ok', `✓ Great! ${pct}% of the words matched.`)
+              : feedback('warn', `${pct}% of the words matched. Red words were not recognised: try again, or move on.`)
+          );
+          micBtn.textContent = '🎤 Try again';
+          nextBtn.textContent = 'Next →';
+          nextBtn.className = r.ratio >= SPEAK_PASS ? 'btn primary' : 'btn';
+          if (r.ratio >= SPEAK_PASS) nextBtn.focus();
+        }
+
+        function start() {
+          if (listening) {
+            rec.stop();
+            return;
+          }
+          if (canSpeak) speechSynthesis.cancel();
+          rec = new Recognition();
+          if (code) rec.lang = code;
+          rec.interimResults = true;
+          rec.maxAlternatives = 5;
+          rec.continuous = false;
+
+          const finals = [];
+          let errorCode = '';
+          rec.onresult = (e) => {
+            let interim = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+              const res = e.results[i];
+              if (res.isFinal) finals[i] = Array.from(res, (a) => a.transcript);
+              else interim += res[0].transcript;
+            }
+            if (interim) status.textContent = `Hearing: ${interim}`;
+          };
+          rec.onerror = (e) => {
+            errorCode = e.error;
+          };
+          rec.onend = () => {
+            listening = false;
+            micBtn.classList.remove('recording');
+            if (done) return;
+            const got = finals.filter(Boolean);
+            if (got.length) {
+              // Several alternatives for one phrase: keep the one closest to the sentence.
+              const candidates = got.length === 1 ? got[0] : [got.map((alts) => alts[0]).join(' ')];
+              const heard = candidates.reduce((a, b) =>
+                Formats.compareSpoken(item.text, b).ratio > Formats.compareSpoken(item.text, a).ratio ? b : a
+              );
+              status.textContent = '';
+              showResult(heard.trim());
+            } else if (RECOGNITION_ERRORS[errorCode]) {
+              selfCheck(RECOGNITION_ERRORS[errorCode]);
+            } else {
+              micBtn.textContent = best ? '🎤 Try again' : '🎤 Start speaking';
+              status.textContent = errorCode === 'aborted' ? '' : "Didn't catch that. Press the microphone and read the sentence again.";
+            }
+          };
+
+          try {
+            rec.start();
+          } catch {
+            selfCheck('The microphone could not be started. Check yourself below.');
+            return;
+          }
+          listening = true;
+          micBtn.textContent = '⏹ Stop';
+          micBtn.classList.add('recording');
+          status.textContent = 'Listening… read the sentence out loud now.';
+        }
+        micBtn.addEventListener('click', start);
+
+        stage.append(
+          el('p', { class: 'muted' }, 'Read this sentence out loud:'),
+          el('div', { class: 'prompt-big' }, item.text),
+          item.hint && el('p', { class: 'muted small' }, item.hint),
+          actions, status, result, voiceNote(code)
+        );
+        if (Recognition) actions.append(...[listenBtn, micBtn, nextBtn].filter(Boolean));
+        else selfCheck("This browser can't check speech (use Chrome or Edge for that). Read the sentence out loud, then mark yourself:");
+      }, ctx);
+    },
+
     typing(box, ctx) {
       stepper(box, ctx.content.items, (stage, item, step) => {
         answerItem(stage, {
@@ -350,7 +545,8 @@ const Player = (() => {
               el('div', { class: 'actions' },
                 el('button', { type: 'button', class: 'btn', onclick: () => speak(item.text, code, 1) }, '🔊 Play'),
                 el('button', { type: 'button', class: 'btn', onclick: () => speak(item.text, code, 0.6) }, '🐢 Slower')
-              )
+              ),
+              voiceNote(code)
             )
           : el('div', {},
               feedback('warn', "Your browser can't read aloud, so here is the sentence to type:"),

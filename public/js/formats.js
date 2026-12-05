@@ -111,6 +111,31 @@
     });
   }
 
+  // Text (paragraphs separated by empty lines), a line with ---, then quiz questions.
+  function passageWithQuestions(source, what) {
+    const all = String(source || '').split(/\r?\n/);
+    const sep = all.findIndex((l) => l.trim() === '---');
+    if (sep < 0) fail('Add a line with only --- between the text and the questions.');
+    const passage = all
+      .slice(0, sep)
+      .join('\n')
+      .split(/\n\s*\n/)
+      .map((p) => p.replace(/\s*\n\s*/g, ' ').trim())
+      .filter(Boolean);
+    if (!passage.length) fail(`The ${what} (before ---) is empty.`);
+    return { passage, questions: questions(all.slice(sep + 1).join('\n'), sep + 1) };
+  }
+
+  // One sentence per line, with an optional "= translation" hint.
+  function sentencesWithHints(source) {
+    const items = lines(source).map(({ text }) => {
+      const pair = splitOnce(text, '=');
+      return pair && pair[0] ? { text: pair[0], hint: pair[1] } : { text, hint: '' };
+    });
+    if (!items.length) fail('Add at least one sentence.');
+    return { items };
+  }
+
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   /* ---------- the formats ---------- */
@@ -203,19 +228,19 @@
       example:
         'Me llamo Sofía y tengo veinte años. Vivo en Sevilla con mi familia.\n\nTodos los días voy a la universidad en bicicleta. Por la tarde, trabajo en una cafetería.\n\n---\n¿Dónde vive Sofía?\n* En Sevilla\n- En Madrid\n- En Barcelona\n\n¿Cómo va a la universidad?\n- En autobús\n* En bicicleta\n- A pie',
       sampleTitle: 'Sofía\'s day',
-      parse(src) {
-        const all = String(src || '').split(/\r?\n/);
-        const sep = all.findIndex((l) => l.trim() === '---');
-        if (sep < 0) fail('Add a line with only --- between the text and the questions.');
-        const passage = all
-          .slice(0, sep)
-          .join('\n')
-          .split(/\n\s*\n/)
-          .map((p) => p.replace(/\s*\n\s*/g, ' ').trim())
-          .filter(Boolean);
-        if (!passage.length) fail('The reading text (before ---) is empty.');
-        return { passage, questions: questions(all.slice(sep + 1).join('\n'), sep + 1) };
-      },
+      parse: (src) => passageWithQuestions(src, 'reading text'),
+      describe: (c) => `${plural(c.passage.length, 'paragraph')}, ${plural(c.questions.length, 'question')}`,
+    },
+
+    listening: {
+      label: 'Listening comprehension',
+      icon: '👂',
+      description: 'Listen to the recording, then answer the questions.',
+      help: 'Write the text to be read aloud first (empty line = new paragraph). Then a line with only --- and the questions in quiz format (* correct, - wrong, > explanation). Learners only hear the text; they see it after answering.',
+      example:
+        'Hola, buenas tardes. Quiero un café con leche y un bocadillo de queso, por favor.\n\nMuy bien. Son cinco euros. ¿Para tomar aquí o para llevar?\n\nPara llevar, gracias.\n\n---\n¿Qué bebida pide?\n* Un café con leche\n- Un té\n- Un zumo de naranja\n\n¿Cuánto cuesta todo?\n- Tres euros\n* Cinco euros\n- Diez euros\n\n¿Dónde va a comer?\n- En la cafetería\n* Se lo lleva\n> "Para llevar" means to take away.',
+      sampleTitle: 'At the café',
+      parse: (src) => passageWithQuestions(src, 'text to read aloud'),
       describe: (c) => `${plural(c.passage.length, 'paragraph')}, ${plural(c.questions.length, 'question')}`,
     },
 
@@ -226,14 +251,18 @@
       help: 'One sentence per line. Optional: add = and a translation to show as a hint.',
       example: 'Buenos días, señora. = Good morning, madam.\nMe gusta mucho el café. = I like coffee a lot.\n¿Dónde está la estación? = Where is the station?',
       sampleTitle: 'Type it out',
-      parse(src) {
-        const items = lines(src).map(({ text }) => {
-          const pair = splitOnce(text, '=');
-          return pair && pair[0] ? { text: pair[0], hint: pair[1] } : { text, hint: '' };
-        });
-        if (!items.length) fail('Add at least one sentence.');
-        return { items };
-      },
+      parse: sentencesWithHints,
+      describe: (c) => plural(c.items.length, 'sentence'),
+    },
+
+    speaking: {
+      label: 'Read aloud',
+      icon: '🗣️',
+      description: 'Read each sentence out loud. The app listens and checks what you said.',
+      help: 'One sentence per line. Optional: add = and a translation to show as a hint. Speech checking works in Chrome and Edge (it needs the microphone and an internet connection); other browsers let learners check themselves.',
+      example: 'Buenos días. = Good morning.\nMe llamo Carlos. = My name is Carlos.\n¿Dónde está la biblioteca? = Where is the library?',
+      sampleTitle: 'Say it out loud',
+      parse: sentencesWithHints,
       describe: (c) => plural(c.items.length, 'sentence'),
     },
 
@@ -244,14 +273,7 @@
       help: 'One sentence per line. The browser reads it aloud using the language code (e.g. "es"). Optional: = translation, shown after answering.',
       example: 'Hola, ¿qué tal? = Hi, how are you?\nTengo hambre. = I am hungry.\nHace mucho calor hoy. = It is very hot today.',
       sampleTitle: 'Listening practice',
-      parse(src) {
-        const items = lines(src).map(({ text }) => {
-          const pair = splitOnce(text, '=');
-          return pair && pair[0] ? { text: pair[0], hint: pair[1] } : { text, hint: '' };
-        });
-        if (!items.length) fail('Add at least one sentence.');
-        return { items };
-      },
+      parse: sentencesWithHints,
       describe: (c) => plural(c.items.length, 'sentence'),
     },
 
@@ -351,5 +373,40 @@
     return { status: 'wrong', expected: list[0] };
   }
 
-  return { TYPES, parse, describe, check, normalize };
+  // Compare what speech recognition heard with the expected sentence.
+  // Returns the expected words, each marked ok/missed, and the share that matched (0..1).
+  // Languages written without spaces (Chinese, Japanese) are compared character by character.
+  const NO_SPACE_SCRIPT = /[぀-ヿ㐀-鿿豈-﫿]/;
+  function compareSpoken(expected, heard) {
+    const text = String(expected || '').trim();
+    const byChar = NO_SPACE_SCRIPT.test(text) && !/\s/.test(text);
+    // Accents are ignored for alphabets; not for kana/kanji (stripping would break characters like で).
+    const norm = (s) => normalize(s, !byChar);
+    const shown = (byChar ? [...text] : text.split(/\s+/)).filter((w) => norm(w));
+    const want = shown.map(norm);
+    const said = byChar ? [...norm(heard).replace(/\s/g, '')] : norm(heard).split(' ').filter(Boolean);
+
+    // Longest common subsequence: words in the right order count, extra or missing words don't break the rest.
+    const n = want.length;
+    const m = said.length;
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = want[i] === said[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const ok = new Array(n).fill(false);
+    for (let i = 0, j = 0; i < n && j < m; ) {
+      if (want[i] === said[j]) {
+        ok[i] = true;
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+      else j++;
+    }
+    const matched = ok.filter(Boolean).length;
+    return { words: shown.map((w, i) => ({ text: w, ok: ok[i] })), ratio: n ? matched / n : 0 };
+  }
+
+  return { TYPES, parse, describe, check, normalize, compareSpoken };
 });

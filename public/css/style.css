@@ -197,6 +197,22 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 .passage p:first-child { margin-top: 0; }
 .passage p:last-child { margin-bottom: 0; }
 
+/* listening & speaking */
+.player-listening { max-width: none; }
+.listen-side { display: grid; gap: 16px; position: sticky; top: 80px; }
+.listen-side .passage { position: static; }
+.listen-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; box-shadow: var(--shadow); text-align: center; }
+.listen-icon { font-size: 2.8rem; line-height: 1; margin-bottom: 6px; }
+.voice-note { margin: 10px 0 0; color: var(--warn); }
+.voice-note:empty { display: none; }
+.btn.mic.recording { background: var(--bad); border-color: var(--bad); animation: pulse 1.2s infinite; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); } 50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); } }
+.speak-status { min-height: 1.3em; margin: 10px 0 0; }
+.spoken-words { display: flex; flex-wrap: wrap; gap: 6px; font-size: 1.25rem; font-weight: 600; margin-top: 14px; }
+.spoken-word { padding: 2px 8px; border-radius: 6px; }
+.spoken-word.ok { background: var(--ok-soft); color: #166534; }
+.spoken-word.miss { background: var(--bad-soft); color: #991b1b; text-decoration: underline wavy rgba(220, 38, 38, 0.5); }
+
 /* word order */
 .word-answer { min-height: 62px; border: 2px dashed var(--border); border-radius: 10px; padding: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .word-answer.is-right { border-color: var(--ok); border-style: solid; background: var(--ok-soft); }
@@ -267,7 +283,7 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
   .admin-grid, .editor-grid, .reading-layout, .with-sidebar { grid-template-columns: 1fr; }
   .lang-sidebar { position: static; display: flex; flex-wrap: wrap; gap: 6px; }
   .sidebar-title { width: 100%; }
-  .passage { position: static; }
+  .passage, .listen-side { position: static; }
   .match-grid { gap: 10px; }
   .header-inner { height: auto; padding: 10px 20px; flex-wrap: wrap; }
   .stage { padding: 20px; }
