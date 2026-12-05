@@ -141,6 +141,10 @@ const App = (() => {
         el('nav', { class: 'nav' }, el('a', { href: '/', class: 'nav-link' }, 'Languages'), right)
       )
     );
+    // Other sticky bars sit just below the header, whose height changes when it wraps on phones.
+    const setHeaderHeight = () => document.documentElement.style.setProperty('--header-h', `${header.offsetHeight}px`);
+    setHeaderHeight();
+    window.addEventListener('resize', setHeaderHeight);
   }
 
   async function init() {
