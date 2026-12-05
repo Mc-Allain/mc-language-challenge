@@ -197,6 +197,14 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 .passage p:first-child { margin-top: 0; }
 .passage p:last-child { margin-bottom: 0; }
 
+/* study pages */
+.study { max-width: 760px; }
+.study-heading { margin: 4px 0 10px; }
+.study-heading:not(:first-child) { margin-top: 22px; }
+.study-note { margin: 0 0 12px; color: var(--muted); }
+.study-table { margin: 4px 0 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; border-collapse: separate; border-spacing: 0; }
+.study-table td { padding: 9px 12px; }
+.study-table td.study-front { font-size: 1.35rem; font-weight: 700; white-space: nowrap; width: 1%; }
 /* listening & speaking */
 .player-listening { max-width: none; }
 .listen-side { display: grid; gap: 16px; position: sticky; top: 80px; }

@@ -38,9 +38,11 @@
               el('div', { class: 'challenge-meta' }, t.label, el('span', { class: `pill ${c.difficulty}` }, c.difficulty))
             ),
             el('div', { class: 'status' },
-              p
-                ? [el('div', { class: 'score' }, `Best ${p.bestPercent}%`), el('div', { class: 'muted small' }, `${p.attempts} attempt${p.attempts === 1 ? '' : 's'}`)]
-                : el('span', { class: 'muted' }, 'Start →')
+              c.type === 'study'
+                ? (p ? el('div', { class: 'score' }, '✓ Studied') : el('span', { class: 'muted' }, 'Study →'))
+                : p
+                  ? [el('div', { class: 'score' }, `Best ${p.bestPercent}%`), el('div', { class: 'muted small' }, `${p.attempts} attempt${p.attempts === 1 ? '' : 's'}`)]
+                  : el('span', { class: 'muted' }, 'Start →')
             )
           );
         })

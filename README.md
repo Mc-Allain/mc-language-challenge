@@ -45,6 +45,7 @@ Admins write each challenge in a simple text format. The editor shows help, an e
 
 | Type | Format |
 |---|---|
+| 📚 Study | Not a quiz: a page to read before a challenge. `item = explanation` lines become a table, `# Heading` lines become headings, and other lines become notes |
 | 🃏 Flashcards | `front = back`, one per line |
 | 🔤 Vocabulary quiz | `word = meaning`, one per line (at least 4 recommended) |
 | ✏️ Fill in the blank | `Yo [soy] estudiante.` Use `[a\|b]` for other accepted answers |

@@ -269,6 +269,20 @@ const Player = (() => {
   /* ---------- renderers (one per format) ---------- */
 
   const RENDERERS = {
+    study(box, ctx) {
+      const blocks = ctx.content.blocks.map((b) => {
+        if (b.t === 'heading') return el('h3', { class: 'study-heading' }, b.text);
+        if (b.t === 'note') return el('p', { class: 'study-note' }, b.text);
+        return el('table', { class: 'table study-table' },
+          el('tbody', {},
+            b.rows.map((r) => el('tr', {}, el('td', { class: 'study-front' }, r.front), el('td', {}, r.back)))
+          )
+        );
+      });
+      const done = el('button', { type: 'button', class: 'btn primary', onclick: () => ctx.finish(1, 1) }, "✓ I've studied this");
+      box.append(el('div', { class: 'card study' }, blocks), el('div', { class: 'actions' }, done));
+    },
+
     flashcards(box, ctx) {
       // Random order every time, never the order the admin wrote them in.
       const cards = scramble(ctx.content.items, (a, b) => a.every((x, i) => x === b[i]));
@@ -682,6 +696,21 @@ const Player = (() => {
   }
 
   function showResult(root, challenge, score, max, opts) {
+    const extra = opts.resultActions ? opts.resultActions(score, max) : [];
+    if (challenge.type === 'study') {
+      root.replaceChildren(
+        el('div', { class: 'result card center' },
+          el('div', { class: 'result-emoji' }, '📚'),
+          el('h2', {}, 'Study complete!'),
+          el('p', { class: 'muted' }, 'Now put it into practice in the next challenge.'),
+          el('div', { class: 'actions center' },
+            el('button', { type: 'button', class: 'btn', onclick: () => mount(root, challenge, opts) }, '↻ Study again'),
+            extra
+          )
+        )
+      );
+      return;
+    }
     const pct = max ? Math.round((score * 100) / max) : 0;
     const [emoji, text] = resultMessage(pct);
     const again = el('button', { type: 'button', class: 'btn', onclick: () => mount(root, challenge, opts) }, '↻ Try again');
@@ -692,7 +721,7 @@ const Player = (() => {
         el('div', { class: 'result-score' }, `${score} / ${max}`),
         el('div', { class: 'bar big' }, el('span', { style: `width:${pct}%` })),
         el('p', { class: 'muted' }, `${pct}% correct`),
-        el('div', { class: 'actions center' }, again, opts.resultActions ? opts.resultActions(score, max) : [])
+        el('div', { class: 'actions center' }, again, extra)
       )
     );
   }

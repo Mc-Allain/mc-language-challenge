@@ -141,6 +141,41 @@
   /* ---------- the formats ---------- */
 
   const TYPES = {
+    study: {
+      label: 'Study',
+      icon: '📚',
+      description: 'Read through this before the next challenge.',
+      help: 'A study page, not a quiz. Lines with = become rows of a table (item = explanation). Lines starting with # become headings. Any other line is a note (so don\'t use = in a note, or it becomes a table row).',
+      example:
+        '# Greetings\nUse these when you meet someone.\nHola = Hello\nBuenos días = Good morning\nBuenas noches = Good night\nAdiós = Goodbye\nTip: "Buenas noches" is also used to say hello in the evening.',
+      sampleTitle: 'Study: Greetings',
+      parse(src) {
+        const blocks = [];
+        for (const { text } of lines(src)) {
+          if (text.startsWith('#')) {
+            const heading = text.replace(/^#+/, '').trim();
+            if (heading) blocks.push({ t: 'heading', text: heading });
+            continue;
+          }
+          const pair = splitOnce(text, '=');
+          if (pair && pair[0] && pair[1]) {
+            const last = blocks[blocks.length - 1];
+            if (last && last.t === 'table') last.rows.push({ front: pair[0], back: pair[1] });
+            else blocks.push({ t: 'table', rows: [{ front: pair[0], back: pair[1] }] });
+          } else {
+            blocks.push({ t: 'note', text });
+          }
+        }
+        if (!blocks.length) fail('Add something to study.');
+        return { blocks };
+      },
+      describe(c) {
+        const rows = c.blocks.reduce((n, b) => n + (b.rows ? b.rows.length : 0), 0);
+        const notes = c.blocks.filter((b) => b.t === 'note').length;
+        return [rows && plural(rows, 'item'), notes && plural(notes, 'note')].filter(Boolean).join(', ') || 'headings only';
+      },
+    },
+
     flashcards: {
       label: 'Flashcards',
       icon: '🃏',
