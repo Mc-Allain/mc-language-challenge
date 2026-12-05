@@ -1,6 +1,8 @@
 /*
  * Plays a challenge. One renderer per format in formats.js.
  * Player.mount(root, challenge, { onFinish(score, max), resultActions(score, max) => [nodes] })
+ * When something was answered wrong, the result screen offers "Retry mistakes" (a practice
+ * round with only those items, not saved) and "Start over" (the whole challenge again).
  */
 const Player = (() => {
   'use strict';
@@ -32,25 +34,38 @@ const Player = (() => {
   }
 
   // Shows items one at a time with a progress bar.
-  function stepper(box, items, renderItem, ctx) {
+  // Items not marked correct are collected, so the learner can retry just those.
+  // makeRetry(wrongItems) builds the content for that retry (default: same content, fewer items).
+  function stepper(box, items, renderItem, ctx, makeRetry) {
     const total = items.length;
     let index = 0;
     let score = 0;
+    let gotIt = false;
+    const wrong = [];
     const counter = el('span', { class: 'step-count' });
     const fill = el('span');
     const stage = el('div', { class: 'stage' });
     box.append(el('div', { class: 'step-head' }, counter, el('div', { class: 'bar' }, fill)), stage);
 
     function show() {
-      if (index >= total) return ctx.finish(score, total);
+      if (index >= total) {
+        const retry = wrong.length
+          ? { content: makeRetry ? makeRetry(wrong) : { ...ctx.content, items: wrong }, count: wrong.length }
+          : null;
+        return ctx.finish(score, total, retry);
+      }
       counter.textContent = `${index + 1} / ${total}`;
       fill.style.width = `${(index / total) * 100}%`;
       stage.replaceChildren();
+      gotIt = false;
       renderItem(stage, items[index], {
         correct() {
+          if (gotIt) return;
+          gotIt = true;
           score++;
         },
         next() {
+          if (!gotIt) wrong.push(items[index]);
           index++;
           show();
         },
@@ -110,12 +125,13 @@ const Player = (() => {
   }
 
   // Inline [blank] inputs for fill-in-the-blank and conversations.
-  function renderParts(parts, blanks) {
-    return parts.map((p) => {
+  // `line` and `part` remember where each blank came from, for retrying mistakes.
+  function renderParts(parts, blanks, line) {
+    return parts.map((p, part) => {
       if (p.t === 'text') return document.createTextNode(p.v);
       const size = Math.max(4, ...p.answers.map((a) => a.length)) + 1;
       const input = el('input', { class: 'blank', size, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Missing word' });
-      blanks.push({ input, answers: p.answers });
+      blanks.push({ input, answers: p.answers, line, part, ok: false });
       return input;
     });
   }
@@ -125,7 +141,8 @@ const Player = (() => {
     for (const b of blanks) {
       const r = F.check(b.input.value, b.answers);
       b.input.readOnly = true;
-      if (r.status === 'wrong') {
+      b.ok = r.status !== 'wrong';
+      if (!b.ok) {
         b.input.classList.add('is-wrong');
         b.input.after(el('span', { class: 'correction' }, r.expected));
       } else {
@@ -137,13 +154,31 @@ const Player = (() => {
     return score;
   }
 
+  // After grading blanks: the lines again, with the blanks answered correctly filled in as
+  // plain text, so only the missed ones are asked. keepAll keeps every line (a dialogue needs
+  // its context); otherwise only lines with a mistake are kept.
+  function blanksRetry(items, blanks, keepAll) {
+    const missed = blanks.filter((b) => !b.ok);
+    if (!missed.length) return null;
+    const filled = new Set(blanks.filter((b) => b.ok).map((b) => `${b.line}:${b.part}`));
+    const linesWithMistakes = new Set(missed.map((b) => b.line));
+    const retryItems = items
+      .map((it, line) => ({
+        ...it,
+        parts: it.parts.map((p, part) => (p.t === 'blank' && filled.has(`${line}:${part}`) ? { t: 'text', v: p.answers[0] } : p)),
+      }))
+      .filter((it, line) => keepAll || linesWithMistakes.has(line));
+    return { items: retryItems, count: missed.length };
+  }
+
   // "Check answers" button for challenges answered all at once.
+  // grade() returns { score, max, retry } (retry: content with only the mistakes, or null).
   function checkFooter(container, grade, ctx) {
     const btn = el('button', { type: 'button', class: 'btn primary' }, 'Check answers');
     const foot = el('div', { class: 'actions check-footer' }, btn);
     btn.addEventListener('click', () => {
-      const { score, max } = grade();
-      const finish = el('button', { type: 'button', class: 'btn primary', onclick: () => ctx.finish(score, max) }, 'See results →');
+      const { score, max, retry } = grade();
+      const finish = el('button', { type: 'button', class: 'btn primary', onclick: () => ctx.finish(score, max, retry || null) }, 'See results →');
       foot.replaceChildren(feedback(score === max ? 'ok' : 'info', `You got ${score} of ${max} right.`), finish);
       finish.focus();
     });
@@ -179,6 +214,7 @@ const Player = (() => {
       );
       container.append(block);
       return {
+        q,
         grade() {
           let ok = true;
           for (const { o, input, label } of opts) {
@@ -195,9 +231,15 @@ const Player = (() => {
     });
   }
 
-  function gradeQuestions(qs) {
+  // Grades every question; retry holds the content with only the questions answered wrong.
+  function gradeQuestions(qs, content) {
     const results = qs.map((q) => q.grade());
-    return { score: results.filter(Boolean).length, max: qs.length };
+    const wrong = qs.filter((q, i) => !results[i]).map((q) => q.q);
+    return {
+      score: results.filter(Boolean).length,
+      max: qs.length,
+      retry: wrong.length ? { content: { ...content, questions: wrong }, count: wrong.length } : null,
+    };
   }
 
   /* ---------- speech (for Listen & type) ---------- */
@@ -314,7 +356,10 @@ const Player = (() => {
 
     vocabulary(box, ctx) {
       const all = ctx.content.items;
-      const meanings = [...new Set(all.map((i) => i.back))];
+      // When retrying mistakes, wrong choices still come from the whole word list (pool).
+      const pool = ctx.content.pool || all;
+      const meanings = [...new Set(pool.map((i) => i.back))];
+      const retryWith = (wrong) => ({ ...ctx.content, items: wrong, pool });
       stepper(box, shuffle(all), (stage, item, step) => {
         // The admin's own wrong choices come first (shuffled); any gaps are filled from the other words.
         const custom = shuffle(item.wrong || []);
@@ -341,37 +386,47 @@ const Player = (() => {
           grid.append(b);
         }
         stage.append(el('p', { class: 'muted' }, 'Pick the matching answer:'), el('div', { class: 'prompt-big' }, item.front), grid);
-      }, ctx);
+      }, ctx, retryWith);
     },
 
     fill_blank(box, ctx) {
       const blanks = [];
-      const list = el('ol', { class: 'sentences' }, ctx.content.items.map((it) => el('li', {}, renderParts(it.parts, blanks))));
+      const items = ctx.content.items;
+      const list = el('ol', { class: 'sentences' }, items.map((it, line) => el('li', {}, renderParts(it.parts, blanks, line))));
       box.append(list);
-      const btn = checkFooter(box, () => ({ score: gradeBlanks(blanks), max: blanks.length }), ctx);
+      const btn = checkFooter(box, () => {
+        const score = gradeBlanks(blanks);
+        const r = blanksRetry(items, blanks, false); // retry only the sentences with a mistake
+        return { score, max: blanks.length, retry: r && { content: { ...ctx.content, items: r.items }, count: r.count } };
+      }, ctx);
       enterToNext(blanks, btn);
       if (blanks[0]) blanks[0].input.focus();
     },
 
     conversation(box, ctx) {
       const blanks = [];
-      const speakers = [...new Set(ctx.content.items.map((i) => i.speaker))];
+      const items = ctx.content.items;
+      const speakers = [...new Set(items.map((i) => i.speaker))];
       const chat = el('div', { class: 'chat' },
-        ctx.content.items.map((it) =>
+        items.map((it, line) =>
           el('div', { class: `bubble-row ${speakers.indexOf(it.speaker) % 2 === 0 ? 'left' : 'right'}` },
-            el('div', { class: 'bubble' }, el('div', { class: 'speaker' }, it.speaker), el('div', {}, renderParts(it.parts, blanks)))
+            el('div', { class: 'bubble' }, el('div', { class: 'speaker' }, it.speaker), el('div', {}, renderParts(it.parts, blanks, line)))
           )
         )
       );
       box.append(chat);
-      const btn = checkFooter(box, () => ({ score: gradeBlanks(blanks), max: blanks.length }), ctx);
+      const btn = checkFooter(box, () => {
+        const score = gradeBlanks(blanks);
+        const r = blanksRetry(items, blanks, true); // keep the whole dialogue for context
+        return { score, max: blanks.length, retry: r && { content: { ...ctx.content, items: r.items }, count: r.count } };
+      }, ctx);
       enterToNext(blanks, btn);
       if (blanks[0]) blanks[0].input.focus();
     },
 
     multiple_choice(box, ctx) {
       const qs = renderQuestions(box, ctx.content.questions);
-      checkFooter(box, () => gradeQuestions(qs), ctx);
+      checkFooter(box, () => gradeQuestions(qs, ctx.content), ctx);
     },
 
     reading(box, ctx) {
@@ -379,7 +434,7 @@ const Player = (() => {
       const qWrap = el('div', { class: 'reading-questions' });
       box.append(el('div', { class: 'reading-layout' }, passage, qWrap));
       const qs = renderQuestions(qWrap, ctx.content.questions);
-      checkFooter(qWrap, () => gradeQuestions(qs), ctx);
+      checkFooter(qWrap, () => gradeQuestions(qs, ctx.content), ctx);
     },
 
     listening(box, ctx) {
@@ -408,7 +463,7 @@ const Player = (() => {
       const qs = renderQuestions(qWrap, ctx.content.questions);
       checkFooter(qWrap, () => {
         transcript.classList.remove('hidden');
-        return gradeQuestions(qs);
+        return gradeQuestions(qs, ctx.content);
       }, ctx);
     },
 
@@ -628,9 +683,19 @@ const Player = (() => {
         right.append(b);
       }
 
+      // Retry the pairs missed on the first try. Matching 1 or 2 pairs is too easy, so
+      // other pairs are added to make at least 3 (when the set has that many).
+      function retryContent() {
+        if (!missed.size) return null;
+        const items = ctx.content.items;
+        const chosen = items.filter((_, i) => missed.has(i));
+        const extra = shuffle(items.filter((_, i) => !missed.has(i))).slice(0, Math.max(0, 3 - chosen.length));
+        return { content: { ...ctx.content, items: shuffle([...chosen, ...extra]) }, count: missed.size };
+      }
+
       function done() {
         const score = pairs.length - missed.size;
-        const finish = el('button', { type: 'button', class: 'btn primary', onclick: () => ctx.finish(score, pairs.length) }, 'See results →');
+        const finish = el('button', { type: 'button', class: 'btn primary', onclick: () => ctx.finish(score, pairs.length, retryContent()) }, 'See results →');
         status.replaceWith(feedback('ok', `All matched! ${score} of ${pairs.length} on the first try.`));
         box.append(el('div', { class: 'actions' }, finish));
         finish.focus();
@@ -695,7 +760,7 @@ const Player = (() => {
     return ['💪', 'Keep practising!'];
   }
 
-  function showResult(root, challenge, score, max, opts) {
+  function showResult(root, challenge, score, max, opts, retry) {
     const extra = opts.resultActions ? opts.resultActions(score, max) : [];
     if (challenge.type === 'study') {
       root.replaceChildren(
@@ -712,20 +777,41 @@ const Player = (() => {
       return;
     }
     const pct = max ? Math.round((score * 100) / max) : 0;
-    const [emoji, text] = resultMessage(pct);
-    const again = el('button', { type: 'button', class: 'btn', onclick: () => mount(root, challenge, opts) }, '↻ Try again');
+    const practice = !!opts.practice;
+    const original = opts.original || challenge;
+    const [emoji, text] = practice && score === max ? ['🎉', 'All fixed!'] : resultMessage(pct);
+
+    // Start over: the full challenge again (a normal, saved attempt).
+    const startOver = el('button', {
+      type: 'button',
+      class: 'btn',
+      onclick: () => mount(root, original, { ...opts, practice: false, original: null }),
+    }, retry || practice ? '↺ Start over' : '↻ Try again');
+
+    // Retry mistakes: only what was missed, as a practice round.
+    const retryBtn = retry && el('button', {
+      type: 'button',
+      class: 'btn primary',
+      onclick: () => mount(root, { ...challenge, content: retry.content }, { ...opts, practice: true, original }),
+    }, `↻ Retry mistakes (${retry.count})`);
+
     root.replaceChildren(
       el('div', { class: 'result card center' },
+        practice && el('div', { class: 'practice-label' }, 'Practice round'),
         el('div', { class: 'result-emoji' }, emoji),
         el('h2', {}, text),
         el('div', { class: 'result-score' }, `${score} / ${max}`),
         el('div', { class: 'bar big' }, el('span', { style: `width:${pct}%` })),
-        el('p', { class: 'muted' }, `${pct}% correct`),
-        el('div', { class: 'actions center' }, again, extra)
+        el('p', { class: 'muted' }, practice
+          ? `${pct}% correct. Practice rounds don't change your saved score.`
+          : `${pct}% correct`),
+        el('div', { class: 'actions center' }, retryBtn, startOver, extra)
       )
     );
+    if (retryBtn) retryBtn.focus();
   }
 
+  // opts.practice: a "retry mistakes" round (not saved). opts.original: the full challenge.
   function mount(root, challenge, opts = {}) {
     if (canSpeak) speechSynthesis.cancel();
     const render = RENDERERS[challenge.type];
@@ -740,12 +826,13 @@ const Player = (() => {
     render(box, {
       content: challenge.content,
       language: challenge.language || {},
-      finish(score, max) {
+      // retry: { content, count } with only the mistakes, or null when everything was right.
+      finish(score, max, retry) {
         if (finished) return;
         finished = true;
         if (canSpeak) speechSynthesis.cancel();
-        showResult(root, challenge, score, max, opts);
-        if (opts.onFinish) opts.onFinish(score, max);
+        showResult(root, challenge, score, max, opts, score < max ? retry || null : null);
+        if (opts.onFinish && !opts.practice) opts.onFinish(score, max);
       },
     });
   }
