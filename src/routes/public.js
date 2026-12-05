@@ -13,7 +13,7 @@ function publicLanguage(l) {
 router.get('/languages', async (req, res) => {
   const [langs, chals] = await Promise.all([
     db.query('SELECT * FROM languages ORDER BY name'),
-    db.query('SELECT id, language_id FROM challenges ORDER BY position, id'),
+    db.query("SELECT id, language_id FROM challenges WHERE type <> 'divider' ORDER BY position, id"),
   ]);
   const byLang = new Map();
   for (const c of chals.rows) {
@@ -26,6 +26,7 @@ router.get('/languages', async (req, res) => {
 });
 
 // One language with its list of challenges (without their content).
+// Dividers (type 'divider') are included: they are section headings, not playable challenges.
 router.get('/languages/:id', async (req, res) => {
   const id = toId(req.params.id);
   const { rows } = await db.query('SELECT * FROM languages WHERE id = $1', [id]);
@@ -41,12 +42,12 @@ router.get('/languages/:id', async (req, res) => {
 // One challenge with everything needed to play (and edit) it.
 router.get('/challenges/:id', async (req, res) => {
   const id = toId(req.params.id);
-  const { rows } = await db.query('SELECT * FROM challenges WHERE id = $1', [id]);
+  const { rows } = await db.query("SELECT * FROM challenges WHERE id = $1 AND type <> 'divider'", [id]);
   if (!rows.length) throw httpError(404, 'Challenge not found.');
   const c = rows[0];
   const [lang, siblings] = await Promise.all([
     db.query('SELECT * FROM languages WHERE id = $1', [c.language_id]),
-    db.query('SELECT id FROM challenges WHERE language_id = $1 ORDER BY position, id', [c.language_id]),
+    db.query("SELECT id FROM challenges WHERE language_id = $1 AND type <> 'divider' ORDER BY position, id", [c.language_id]),
   ]);
   const ids = siblings.rows.map((r) => r.id);
   const idx = ids.indexOf(c.id);

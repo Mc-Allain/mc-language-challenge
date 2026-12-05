@@ -34,7 +34,7 @@ router.post('/', async (req, res) => {
   if (!Number.isInteger(max) || max <= 0 || !Number.isInteger(score) || score < 0 || score > max) {
     throw httpError(400, 'Invalid score.');
   }
-  const exists = await db.query('SELECT 1 FROM challenges WHERE id = $1', [challengeId]);
+  const exists = await db.query("SELECT 1 FROM challenges WHERE id = $1 AND type <> 'divider'", [challengeId]);
   if (!exists.rows.length) throw httpError(404, 'Challenge not found.');
 
   const percent = Math.round((score * 100) / max);
@@ -65,7 +65,7 @@ router.post('/import', async (req, res) => {
 
   const ids = entries.map((e) => e.id);
   const placeholders = ids.map((_, i) => `$${i + 1}`).join(', ');
-  const valid = await db.query(`SELECT id FROM challenges WHERE id IN (${placeholders})`, ids);
+  const valid = await db.query(`SELECT id FROM challenges WHERE type <> 'divider' AND id IN (${placeholders})`, ids);
   const validIds = new Set(valid.rows.map((r) => r.id));
 
   let imported = 0;

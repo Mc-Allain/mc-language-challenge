@@ -149,33 +149,56 @@
     }
 
     async function remove(c) {
-      if (!confirm(`Delete "${c.title}"? Learners' progress on it will also be removed.`)) return;
+      const isDivider = c.type === 'divider';
+      const question = isDivider
+        ? `Delete the divider "${c.title}"? The challenges under it are kept.`
+        : `Delete "${c.title}"? Learners' progress on it will also be removed.`;
+      if (!confirm(question)) return;
       try {
         await App.api(`/api/admin/challenges/${c.id}`, { method: 'DELETE' });
-        App.toast('Challenge deleted.', 'success');
+        App.toast(isDivider ? 'Divider deleted.' : 'Challenge deleted.', 'success');
         route();
       } catch (ex) {
         App.toast(ex.message, 'error');
       }
     }
 
+    const handle = (c) =>
+      el('td', { class: 'drag-cell' },
+        el('button', {
+          type: 'button',
+          class: 'drag-handle',
+          title: 'Drag to reorder, or focus and use the arrow keys',
+          'aria-label': `Move "${c.title}" (use the up and down arrow keys)`,
+        }, '⠿')
+      );
+
+    let number = 0; // challenges are numbered 1, 2, 3…; dividers aren't
     const tbody = el('tbody', { class: 'reorderable' },
       challenges.map((c) => {
+        if (c.type === 'divider') {
+          return el('tr', { draggable: 'true', class: 'divider-row', dataset: { id: String(c.id) } },
+            handle(c),
+            el('td', { colspan: '4' }, el('span', { class: 'divider-label' }, '§ ', c.title)),
+            el('td', { class: 'actions-cell' },
+              el('button', { class: 'btn small', onclick: () => dividerForm(editorHost, langId, c) }, 'Rename'),
+              el('button', { class: 'btn small danger', onclick: () => remove(c) }, 'Delete')
+            )
+          );
+        }
         const t = Formats.TYPES[c.type] || { icon: '❔', label: c.type };
         return el('tr', { draggable: 'true', dataset: { id: String(c.id) } },
-          el('td', { class: 'drag-cell' },
-            el('button', {
-              type: 'button',
-              class: 'drag-handle',
-              title: 'Drag to reorder, or focus and use the arrow keys',
-              'aria-label': `Move "${c.title}" (use the up and down arrow keys)`,
-            }, '⠿')
-          ),
-          el('td', { class: 'muted pos-cell' }, String(c.position)),
+          handle(c),
+          el('td', { class: 'muted pos-cell' }, String(++number)),
           el('td', {}, el('strong', {}, c.title)),
           el('td', {}, `${t.icon} ${t.label}`),
           el('td', {}, el('span', { class: `pill ${c.difficulty}` }, c.difficulty)),
           el('td', { class: 'actions-cell' },
+            el('button', {
+              class: 'btn small ghost',
+              title: 'Add a divider above or below this challenge',
+              onclick: () => dividerForm(editorHost, langId, null, { items: challenges, anchorId: c.id }),
+            }, '+ Divider'),
             el('a', { class: 'btn small', href: `/play.html?id=${c.id}`, draggable: 'false' }, 'Play'),
             el('button', { class: 'btn small', onclick: () => edit(c) }, 'Edit'),
             el('button', { class: 'btn small danger', onclick: () => remove(c) }, 'Delete')
@@ -187,7 +210,7 @@
 
     const list = challenges.length
       ? el('div', {},
-          challenges.length > 1 && el('p', { class: 'muted small reorder-hint' }, '⠿ Drag the rows to change the order learners see.'),
+          challenges.length > 1 && el('p', { class: 'muted small reorder-hint' }, '⠿ Drag the rows to change the order learners see. Dividers (§) group the challenges below them.'),
           el('div', { class: 'card table-card' },
             el('table', { class: 'table' },
               el('thead', {}, el('tr', {}, el('th', {}), el('th', {}, '#'), el('th', {}, 'Title'), el('th', {}, 'Type'), el('th', {}, 'Difficulty'), el('th', {}))),
@@ -224,7 +247,10 @@
               el('button', { type: 'button', class: 'btn small', onclick: () => languageForm(editorHost, current) }, 'Edit language'),
               el('button', { type: 'button', class: 'btn small danger', onclick: () => deleteLanguage(current) }, 'Delete language')
             ),
-            el('button', { class: 'btn primary', onclick: () => openEditor(null) }, '+ New challenge')
+            el('div', { class: 'toolbar-title' },
+              el('button', { class: 'btn', onclick: () => dividerForm(editorHost, langId, null, { items: challenges }) }, '+ Add divider'),
+              el('button', { class: 'btn primary', onclick: () => openEditor(null) }, '+ New challenge')
+            )
           ),
           editorHost,
           list
@@ -234,12 +260,77 @@
     if (hashParams().get('new') === '1') openEditor(null);
   }
 
+  // Add (divider = null) or rename a divider: a section heading in the challenge list.
+  // When adding: items = the language's rows in order, anchorId = the row it was opened from (if any).
+  function dividerForm(host, langId, divider, { items = [], anchorId = null } = {}) {
+    const title = el('input', { type: 'text', required: true, maxlength: '150', value: divider ? divider.title : '', placeholder: 'e.g. Hangul letters' });
+    const err = formError();
+
+    // Where to put a new divider: above/below a row, or at the end.
+    let n = 0;
+    const rowLabel = (c) => (c.type === 'divider' ? `§ ${c.title}` : `${++n}. ${c.title}`);
+    const where = el('select', { 'aria-label': 'Where' },
+      el('option', { value: 'above' }, 'Above'),
+      el('option', { value: 'below' }, 'Below'),
+      el('option', { value: 'end' }, 'At the end of the list')
+    );
+    const rowSelect = el('select', { 'aria-label': 'Row' }, items.map((c) => el('option', { value: String(c.id) }, rowLabel(c))));
+    if (anchorId) rowSelect.value = String(anchorId);
+    // Opened from a row: default to "Above" that row. Opened from the toolbar: default to the end.
+    where.value = anchorId && items.length ? 'above' : 'end';
+    const syncWhere = () => (rowSelect.disabled = where.value === 'end');
+    where.addEventListener('change', syncWhere);
+    syncWhere();
+    if (!items.length) where.disabled = true;
+
+    const form = el('form', { class: 'card editor' },
+      el('h3', {}, divider ? 'Rename divider' : 'Add a divider'),
+      el('p', { class: 'muted small' }, divider
+        ? 'Learners see this as the heading above the challenges that follow it.'
+        : 'A divider is a heading that groups the challenges below it. You can still drag it afterwards.'),
+      err,
+      field('Divider title', title),
+      !divider && el('div', { class: 'field' },
+        el('span', {}, 'Place it'),
+        el('div', { class: 'place-row' }, where, rowSelect)
+      ),
+      el('div', { class: 'actions' },
+        el('button', { type: 'submit', class: 'btn primary' }, divider ? 'Save' : 'Add divider'),
+        el('button', { type: 'button', class: 'btn ghost', onclick: () => host.replaceChildren() }, 'Cancel')
+      )
+    );
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        if (divider) {
+          await App.api(`/api/admin/dividers/${divider.id}`, { method: 'PUT', body: { title: title.value } });
+          App.toast('Divider renamed.', 'success');
+        } else {
+          const body = { title: title.value };
+          if (where.value === 'above') body.beforeId = Number(rowSelect.value);
+          if (where.value === 'below') body.afterId = Number(rowSelect.value);
+          await App.api(`/api/admin/languages/${langId}/dividers`, { method: 'POST', body });
+          App.toast('Divider added.', 'success');
+        }
+        route();
+      } catch (ex) {
+        showFormError(err, ex);
+      }
+    });
+    host.replaceChildren(form);
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    title.focus({ preventScroll: true });
+  }
+
   // Drag rows (or press ↑/↓ on a row's handle) to reorder; the new order is saved right away.
   function enableReorder(tbody, langId) {
     let dragging = null;
     let before = null;
     const order = () => [...tbody.children].map((r) => Number(r.dataset.id));
-    const renumber = () => [...tbody.children].forEach((r, i) => (r.querySelector('.pos-cell').textContent = String(i + 1)));
+    const renumber = () => {
+      let n = 0;
+      for (const cell of tbody.querySelectorAll('.pos-cell')) cell.textContent = String(++n);
+    };
 
     async function save(previous) {
       const ids = order();

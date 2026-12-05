@@ -81,6 +81,57 @@ router.put('/languages/:id/order', async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------- Dividers ----------
+ * A divider is a section heading in a language's challenge list. It is stored in the
+ * challenges table (type 'divider') so it can be ordered and dragged like a challenge,
+ * but it can't be played and doesn't count towards progress. Delete it with DELETE /challenges/:id.
+ */
+
+// Body: { title, beforeId? , afterId? }: place the divider above or below that row; neither = at the end.
+router.post('/languages/:id/dividers', async (req, res) => {
+  const id = toId(req.params.id);
+  const body = req.body || {};
+  const title = str(body.title, 'Divider title', { max: 150 });
+  let anchor = null;
+  if (body.beforeId != null) anchor = { id: toId(body.beforeId, 'row'), above: true };
+  else if (body.afterId != null) anchor = { id: toId(body.afterId, 'row'), above: false };
+
+  const lang = await db.query('SELECT 1 FROM languages WHERE id = $1', [id]);
+  if (!lang.rows.length) throw httpError(404, 'Language not found.');
+
+  const newId = await db.transaction(async (client) => {
+    const order = (await client.query('SELECT id FROM challenges WHERE language_id = $1 ORDER BY position, id', [id])).rows.map((r) => r.id);
+    let index = order.length;
+    if (anchor) {
+      const i = order.indexOf(anchor.id);
+      if (i < 0) throw httpError(409, 'That row is no longer in this language. Reload the page and try again.');
+      index = anchor.above ? i : i + 1;
+    }
+    const inserted = (await client.query(
+      `INSERT INTO challenges (language_id, title, type, source, content, position, created_by)
+       VALUES ($1, $2, 'divider', '', '{}', 0, $3) RETURNING id`,
+      [id, title, req.user.id]
+    )).rows[0].id;
+    order.splice(index, 0, inserted);
+    for (let i = 0; i < order.length; i++) {
+      await client.query('UPDATE challenges SET position = $1 WHERE id = $2', [i + 1, order[i]]);
+    }
+    return inserted;
+  });
+  res.status(201).json({ id: newId });
+});
+
+router.put('/dividers/:id', async (req, res) => {
+  const id = toId(req.params.id);
+  const title = str(req.body && req.body.title, 'Divider title', { max: 150 });
+  const { rowCount } = await db.query(
+    "UPDATE challenges SET title = $1, updated_at = now() WHERE id = $2 AND type = 'divider'",
+    [title, id]
+  );
+  if (!rowCount) throw httpError(404, 'Divider not found.');
+  res.json({ id });
+});
+
 /* ---------- Challenges ---------- */
 
 async function readChallenge(body = {}) {
@@ -130,7 +181,7 @@ router.put('/challenges/:id', async (req, res) => {
   const { rowCount } = await db.query(
     `UPDATE challenges SET language_id = $1, title = $2, type = $3, difficulty = $4, instructions = $5,
             source = $6, content = $7, position = $8, updated_at = now()
-      WHERE id = $9`,
+      WHERE id = $9 AND type <> 'divider'`,
     [c.languageId, c.title, c.type, c.difficulty, c.instructions, c.source, JSON.stringify(c.content), c.position, id]
   );
   if (!rowCount) throw httpError(404, 'Challenge not found.');
