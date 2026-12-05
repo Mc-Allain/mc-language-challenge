@@ -159,25 +159,39 @@
       }
     }
 
+    const tbody = el('tbody', { class: 'reorderable' },
+      challenges.map((c) => {
+        const t = Formats.TYPES[c.type] || { icon: '❔', label: c.type };
+        return el('tr', { draggable: 'true', dataset: { id: String(c.id) } },
+          el('td', { class: 'drag-cell' },
+            el('button', {
+              type: 'button',
+              class: 'drag-handle',
+              title: 'Drag to reorder, or focus and use the arrow keys',
+              'aria-label': `Move "${c.title}" (use the up and down arrow keys)`,
+            }, '⠿')
+          ),
+          el('td', { class: 'muted pos-cell' }, String(c.position)),
+          el('td', {}, el('strong', {}, c.title)),
+          el('td', {}, `${t.icon} ${t.label}`),
+          el('td', {}, el('span', { class: `pill ${c.difficulty}` }, c.difficulty)),
+          el('td', { class: 'actions-cell' },
+            el('a', { class: 'btn small', href: `/play.html?id=${c.id}`, draggable: 'false' }, 'Play'),
+            el('button', { class: 'btn small', onclick: () => edit(c) }, 'Edit'),
+            el('button', { class: 'btn small danger', onclick: () => remove(c) }, 'Delete')
+          )
+        );
+      })
+    );
+    if (challenges.length > 1) enableReorder(tbody, langId);
+
     const list = challenges.length
-      ? el('div', { class: 'card table-card' },
-          el('table', { class: 'table' },
-            el('thead', {}, el('tr', {}, el('th', {}, '#'), el('th', {}, 'Title'), el('th', {}, 'Type'), el('th', {}, 'Difficulty'), el('th', {}))),
-            el('tbody', {},
-              challenges.map((c) => {
-                const t = Formats.TYPES[c.type] || { icon: '❔', label: c.type };
-                return el('tr', {},
-                  el('td', { class: 'muted' }, String(c.position)),
-                  el('td', {}, el('strong', {}, c.title)),
-                  el('td', {}, `${t.icon} ${t.label}`),
-                  el('td', {}, el('span', { class: `pill ${c.difficulty}` }, c.difficulty)),
-                  el('td', { class: 'actions-cell' },
-                    el('a', { class: 'btn small', href: `/play.html?id=${c.id}` }, 'Play'),
-                    el('button', { class: 'btn small', onclick: () => edit(c) }, 'Edit'),
-                    el('button', { class: 'btn small danger', onclick: () => remove(c) }, 'Delete')
-                  )
-                );
-              })
+      ? el('div', {},
+          challenges.length > 1 && el('p', { class: 'muted small reorder-hint' }, '⠿ Drag the rows to change the order learners see.'),
+          el('div', { class: 'card table-card' },
+            el('table', { class: 'table' },
+              el('thead', {}, el('tr', {}, el('th', {}), el('th', {}, '#'), el('th', {}, 'Title'), el('th', {}, 'Type'), el('th', {}, 'Difficulty'), el('th', {}))),
+              tbody
             )
           )
         )
@@ -218,6 +232,66 @@
       )
     );
     if (hashParams().get('new') === '1') openEditor(null);
+  }
+
+  // Drag rows (or press ↑/↓ on a row's handle) to reorder; the new order is saved right away.
+  function enableReorder(tbody, langId) {
+    let dragging = null;
+    let before = null;
+    const order = () => [...tbody.children].map((r) => Number(r.dataset.id));
+    const renumber = () => [...tbody.children].forEach((r, i) => (r.querySelector('.pos-cell').textContent = String(i + 1)));
+
+    async function save(previous) {
+      const ids = order();
+      if (ids.join() === previous.join()) return;
+      renumber();
+      try {
+        await App.api(`/api/admin/languages/${langId}/order`, { method: 'PUT', body: { ids } });
+        App.toast('Order saved.', 'success');
+      } catch (ex) {
+        App.toast(ex.message, 'error');
+        route(); // put the list back the way the server has it
+      }
+    }
+
+    tbody.addEventListener('dragstart', (e) => {
+      const row = e.target.closest && e.target.closest('tr');
+      if (!row) return;
+      dragging = row;
+      before = order();
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', row.dataset.id);
+    });
+    tbody.addEventListener('dragover', (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const row = e.target.closest && e.target.closest('tr');
+      if (!row || row === dragging || row.parentNode !== tbody) return;
+      const box = row.getBoundingClientRect();
+      const after = e.clientY > box.top + box.height / 2;
+      tbody.insertBefore(dragging, after ? row.nextSibling : row);
+    });
+    tbody.addEventListener('drop', (e) => e.preventDefault());
+    tbody.addEventListener('dragend', () => {
+      if (!dragging) return;
+      dragging.classList.remove('dragging');
+      dragging = null;
+      save(before);
+    });
+
+    tbody.addEventListener('keydown', (e) => {
+      if (!e.target.classList.contains('drag-handle') || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const row = e.target.closest('tr');
+      const previous = order();
+      if (e.key === 'ArrowUp' && row.previousElementSibling) tbody.insertBefore(row, row.previousElementSibling);
+      else if (e.key === 'ArrowDown' && row.nextElementSibling) tbody.insertBefore(row.nextElementSibling, row);
+      else return;
+      e.target.focus();
+      save(previous);
+    });
   }
 
   function challengeEditor(host, { languages, langId, challenge, nextPosition }) {

@@ -259,6 +259,14 @@ textarea.code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 .sidebar-count { font-size: 0.75rem; font-weight: 600; color: var(--muted); background: #eef0f5; border-radius: 99px; padding: 1px 8px; }
 .sidebar-item.active .sidebar-count { background: #fff; color: var(--primary); }
 .sidebar-add { margin-top: 8px; width: 100%; }
+.reorder-hint { margin: 0 0 8px; }
+.table td.drag-cell { width: 34px; padding-right: 0; }
+.drag-handle { border: none; background: none; font-size: 1.15rem; line-height: 1; color: #a0a6b8; cursor: grab; padding: 4px 6px; border-radius: 6px; }
+.drag-handle:hover, .drag-handle:focus-visible { color: var(--primary); background: var(--primary-soft); outline: none; }
+.reorderable tr { transition: background 0.15s; }
+.reorderable tr:hover { background: #fafaff; }
+.reorderable tr.dragging { opacity: 0.45; background: var(--primary-soft); }
+.reorderable tr.dragging .drag-handle { cursor: grabbing; }
 .toolbar-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .toolbar-title h2 { margin-right: 6px !important; }
 .editor { margin-bottom: 22px; }

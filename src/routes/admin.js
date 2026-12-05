@@ -61,6 +61,26 @@ router.delete('/languages/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Save the order of a language's challenges: { ids: [challengeId, ...] } from first to last.
+router.put('/languages/:id/order', async (req, res) => {
+  const id = toId(req.params.id);
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(Number) : null;
+  if (!ids || !ids.every((n) => Number.isInteger(n) && n > 0) || new Set(ids).size !== ids.length) {
+    throw httpError(400, 'Invalid order.');
+  }
+  await db.transaction(async (client) => {
+    const { rows } = await client.query('SELECT id FROM challenges WHERE language_id = $1', [id]);
+    const current = new Set(rows.map((r) => r.id));
+    if (current.size !== ids.length || !ids.every((n) => current.has(n))) {
+      throw httpError(409, 'The challenge list has changed. Reload the page and try again.');
+    }
+    for (let i = 0; i < ids.length; i++) {
+      await client.query('UPDATE challenges SET position = $1 WHERE id = $2', [i + 1, ids[i]]);
+    }
+  });
+  res.json({ ok: true });
+});
+
 /* ---------- Challenges ---------- */
 
 async function readChallenge(body = {}) {
