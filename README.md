@@ -65,7 +65,7 @@ Answers ignore case, punctuation and extra spaces. A missing accent counts as co
 **Audio:** read-aloud and listening use the browser's built-in voices, picked by the language's code (e.g. `ko`). Voices vary by browser and computer; Microsoft Edge has the widest choice.
 **Speech checking (Read aloud):** uses the browser's speech recognition, which works in Chrome and Edge. It needs microphone permission and an internet connection, because the browser sends the audio to Google (Chrome) or Microsoft (Edge) to turn it into text. The app doesn't store any audio. A sentence passes when at least 80% of its words match. In other browsers, learners check themselves.
 
-**Order and dividers:** in Admin → Challenges, drag the rows (or use the arrow keys on a row's ⠿ handle) to change the order. **+ Add divider** adds a section heading (such as "Hangul letters") that groups the challenges below it. Learners see it as a heading with its own "x of y done", and dividers can't be played or counted as progress.
+**Order and dividers:** in Admin → Challenges, drag the rows (or use the arrow keys on a row's ⠿ handle) to change the order. **+ Add divider** adds a section heading (such as "Hangeul letters") that groups the challenges below it. Learners see it as a heading with its own "x of y done", and dividers can't be played or counted as progress.
 
 **Adding a new type:** add an entry to `TYPES` in `public/js/formats.js` (label, help, example, `parse`, `describe`). Then add a renderer with the same key in `public/js/player.js`.
 

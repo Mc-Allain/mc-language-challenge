@@ -263,7 +263,7 @@
   // Add (divider = null) or rename a divider: a section heading in the challenge list.
   // When adding: items = the language's rows in order, anchorId = the row it was opened from (if any).
   function dividerForm(host, langId, divider, { items = [], anchorId = null } = {}) {
-    const title = el('input', { type: 'text', required: true, maxlength: '150', value: divider ? divider.title : '', placeholder: 'e.g. Hangul letters' });
+    const title = el('input', { type: 'text', required: true, maxlength: '150', value: divider ? divider.title : '', placeholder: 'e.g. Hangeul letters' });
     const err = formError();
 
     // Where to put a new divider: above/below a row, or at the end.
