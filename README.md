@@ -57,6 +57,8 @@ Anyone who is logged in can change their password on **My account** (click your 
 
 When a guest logs in or signs up, their progress from that browser is moved into their account.
 
+**Leaderboard** (`/leaderboard.html`, overall or per language): logged-in players are ranked by the share of quizzes they have completed with 100%. Study pages don't count. Ties go to fewer average attempts per quiz played, and then to whoever reached the score first (the first time their latest quiz hit 100%). Once a player scores 100% on a quiz, replaying it no longer adds attempts.
+
 ## Challenge types
 
 Admins write each challenge in a simple text format. The editor shows help, an example and a live check for each type, and there is a Preview button.

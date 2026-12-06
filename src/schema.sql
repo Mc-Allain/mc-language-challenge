@@ -43,3 +43,8 @@ CREATE TABLE IF NOT EXISTS progress (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, challenge_id)
 );
+
+-- When the quiz was first completed at 100% (set once, never moved). Used to break leaderboard ties.
+ALTER TABLE progress ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+-- Rows already at 100% before this column existed: the last update is the best estimate we have.
+UPDATE progress SET completed_at = updated_at WHERE best_percent >= 100 AND completed_at IS NULL;

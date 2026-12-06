@@ -39,13 +39,16 @@ router.post('/', async (req, res) => {
 
   const percent = Math.round((score * 100) / max);
   await db.query(
-    `INSERT INTO progress (user_id, challenge_id, best_percent, last_score, last_max, attempts, updated_at)
-     VALUES ($1, $2, $3, $4, $5, 1, now())
+    `INSERT INTO progress (user_id, challenge_id, best_percent, last_score, last_max, attempts, updated_at, completed_at)
+     VALUES ($1, $2, $3, $4, $5, 1, now(), CASE WHEN $3 >= 100 THEN now() END)
      ON CONFLICT (user_id, challenge_id) DO UPDATE SET
        best_percent = GREATEST(progress.best_percent, EXCLUDED.best_percent),
        last_score = EXCLUDED.last_score,
        last_max = EXCLUDED.last_max,
-       attempts = progress.attempts + 1,
+       -- Attempts stop counting once the quiz has been done at 100% (used by the leaderboard).
+       attempts = CASE WHEN progress.best_percent >= 100 THEN progress.attempts ELSE progress.attempts + 1 END,
+       -- The first time it reaches 100% is kept for good (leaderboard tie-breaker).
+       completed_at = COALESCE(progress.completed_at, EXCLUDED.completed_at),
        updated_at = now()`,
     [req.user.id, challengeId, percent, score, max]
   );
@@ -77,11 +80,14 @@ router.post('/import', async (req, res) => {
       const lastScore = clampInt(p.lastScore, 0, lastMax);
       const attempts = clampInt(p.attempts, 1, 100000);
       await client.query(
-        `INSERT INTO progress (user_id, challenge_id, best_percent, last_score, last_max, attempts, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now())
+        // A guest's completion time comes from their browser and can't be trusted, so a quiz
+        // they finished as a guest counts as completed when it is saved to their account.
+        `INSERT INTO progress (user_id, challenge_id, best_percent, last_score, last_max, attempts, updated_at, completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now(), CASE WHEN $3 >= 100 THEN now() END)
          ON CONFLICT (user_id, challenge_id) DO UPDATE SET
            best_percent = GREATEST(progress.best_percent, EXCLUDED.best_percent),
-           attempts = progress.attempts + EXCLUDED.attempts,
+           attempts = CASE WHEN progress.best_percent >= 100 THEN progress.attempts ELSE progress.attempts + EXCLUDED.attempts END,
+           completed_at = COALESCE(progress.completed_at, EXCLUDED.completed_at),
            updated_at = now()`,
         [req.user.id, id, best, lastScore, lastMax, attempts]
       );

@@ -95,7 +95,8 @@ const App = (() => {
         bestPercent: Math.max(pct, prev ? prev.bestPercent : 0),
         lastScore: score,
         lastMax: max,
-        attempts: (prev ? prev.attempts : 0) + 1,
+        // Attempts stop counting once the quiz has been done at 100% (same rule as the server).
+        attempts: prev ? (prev.bestPercent >= 100 ? prev.attempts : prev.attempts + 1) : 1,
         updatedAt: new Date().toISOString(),
       };
       guest.write(d);
@@ -138,7 +139,11 @@ const App = (() => {
     header.replaceChildren(
       el('div', { class: 'container header-inner' },
         el('a', { href: '/', class: 'brand' }, el('span', { class: 'brand-mark' }, '🌍'), 'Language Challenge'),
-        el('nav', { class: 'nav' }, el('a', { href: '/', class: 'nav-link' }, 'Languages'), right)
+        el('nav', { class: 'nav' },
+          el('a', { href: '/', class: 'nav-link' }, 'Languages'),
+          el('a', { href: '/leaderboard.html', class: 'nav-link' }, 'Leaderboard'),
+          right
+        )
       )
     );
     // Other sticky bars sit just below the header, whose height changes when it wraps on phones.
