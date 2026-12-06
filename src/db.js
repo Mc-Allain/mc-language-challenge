@@ -91,9 +91,11 @@ async function init() {
   await ensureMasterAdmin();
 }
 
+const isReady = () => pool !== null;
+
 async function close() {
   if (pool) await pool.end();
   pool = null;
 }
 
-module.exports = { init, close, query, transaction, getPool };
+module.exports = { init, close, query, transaction, getPool, isReady };

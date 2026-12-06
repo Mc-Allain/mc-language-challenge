@@ -26,6 +26,24 @@ Tech stack: plain HTML/CSS/JavaScript in the browser, plus Node.js (Express) and
    ```
    Then open http://localhost:3000. Use `npm run dev` instead to restart automatically when files change.
 
+## Deploying to Vercel
+
+Vercel runs `server.js` as a single function: the file exports the Express app, and the database is set up on the first API request. Files in `public/` are served by Vercel's CDN.
+
+- **Framework Preset:** Express (or Other). **Root Directory:** `./`
+- **Build Command / Output Directory / Install Command:** leave them on their defaults, with no overrides. There is no build step.
+- **Environment Variables:** `DATABASE_URL` (a hosted PostgreSQL, such as Neon or Supabase, because `localhost` isn't reachable from Vercel), `JWT_SECRET`, `MASTER_ADMIN_EMAIL`, `MASTER_ADMIN_PASSWORD`, `MASTER_ADMIN_NAME`.
+- The hosted database must already exist (hosted providers create it for you).
+
+**Copy your local data (languages, challenges, users, progress) to the hosted database.** Use PostgreSQL's own tools. Replace the two connection strings, and note that the second one usually needs `?sslmode=require`:
+
+```
+pg_dump --no-owner --no-privileges "postgres://USER:PASSWORD@localhost:5432/language_challenge" > backup.sql
+psql "postgres://USER:PASSWORD@HOST/DBNAME?sslmode=require" -f backup.sql
+```
+
+Run this before the first visit to the deployed site, while the hosted database is still empty. Once a request has created the tables, the import will clash with them.
+
 ## Roles
 
 | Role | Can do |
